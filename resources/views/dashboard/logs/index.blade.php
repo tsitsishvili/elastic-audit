@@ -150,110 +150,111 @@
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Provider</span>
-                    <select name="provider" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="provider" class="mt-1 w-full" searchable>
                         <option value="">All</option>
-                        @foreach ($options['providers'] as $opt)
+                        {{-- Keep a value set from a link even when it is outside the listed top terms. --}}
+                        @foreach (array_unique(array_filter([...$options['providers'], $filters['provider'] ?? null])) as $opt)
                             <option value="{{ $opt }}" @selected(($filters['provider'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Event type</span>
-                    <select name="event_type" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="event_type" class="mt-1 w-full" searchable>
                         <option value="">All</option>
-                        @foreach ($options['event_types'] as $opt)
+                        @foreach (array_unique(array_filter([...$options['event_types'], $filters['event_type'] ?? null])) as $opt)
                             <option value="{{ $opt }}" @selected(($filters['event_type'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Application</span>
-                    <select name="service" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="service" class="mt-1 w-full" searchable>
                         <option value="">All</option>
-                        @foreach ($options['services'] as $opt)
+                        @foreach (array_unique(array_filter([...$options['services'], $filters['service'] ?? null])) as $opt)
                             <option value="{{ $opt }}" @selected(($filters['service'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Execution type</span>
-                    <select name="execution_type" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="execution_type" class="mt-1 w-full" searchable>
                         <option value="">All</option>
-                        @foreach ($options['executions'] as $opt)
+                        @foreach (array_unique(array_filter([...$options['executions'], $filters['execution_type'] ?? null])) as $opt)
                             <option value="{{ $opt }}" @selected(($filters['execution_type'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Execution name</span>
                     <input type="text" name="execution_name" value="{{ $filters['execution_name'] ?? '' }}"
                            placeholder="Route, job, or command"
-                           class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white font-mono text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input mt-1 h-10 w-full font-mono">
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Direction</span>
-                    <select name="direction" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="direction" class="mt-1 w-full">
                         <option value="">All</option>
                         @foreach (['outgoing', 'incoming'] as $opt)
                             <option value="{{ $opt }}" @selected(($filters['direction'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Status class</span>
-                    <select name="status_class" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="status_class" class="mt-1 w-full">
                         <option value="">All</option>
                         @foreach (['2xx', '3xx', '4xx', '5xx'] as $opt)
                             <option value="{{ $opt }}" @selected(($filters['status_class'] ?? '') === $opt)>{{ $opt }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Success</span>
-                    <select name="success" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="success" class="mt-1 w-full">
                         <option value="">All</option>
                         <option value="true" @selected(($filters['success'] ?? '') === 'true')>Success</option>
                         <option value="false" @selected(($filters['success'] ?? '') === 'false')>Failure</option>
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Timeout</span>
-                    <select name="timeout" class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select name="timeout" class="mt-1 w-full">
                         <option value="">All</option>
                         <option value="1" @selected(filter_var($filters['timeout'] ?? '', FILTER_VALIDATE_BOOL))>Timeouts only</option>
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Entity ID</span>
                     <input type="text" name="entity_id" value="{{ $filters['entity_id'] ?? '' }}"
-                           class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input mt-1 h-10 w-full">
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Trace ID</span>
                     <input type="text" name="trace_id" value="{{ $filters['trace_id'] ?? '' }}"
-                           class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white font-mono text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input mt-1 h-10 w-full font-mono">
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">From</span>
                     <input type="datetime-local" name="from" value="{{ $fmtLocal($filters['from'] ?? null) }}"
-                           class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input mt-1 h-10 w-full">
                 </label>
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">To</span>
                     <input type="datetime-local" name="to" value="{{ $fmtLocal($filters['to'] ?? null) }}"
-                           class="ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input mt-1 h-10 w-full">
                 </label>
             </div>
 
@@ -398,12 +399,11 @@
         <div class="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                 <label for="per-page" class="sr-only">Rows per page</label>
-                <select id="per-page" onchange="location.href=this.value"
-                        class="ea-focus rounded-md border-slate-300 bg-white py-1 text-xs shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                <x-elastic-audit::select id="per-page" onchange="location.href=this.value" class="min-w-28" size="sm">
                     @foreach ($perPageOptions as $opt)
                         <option value="{{ $withParams(['per_page' => $opt]) }}" @selected($opt === $perPage)>{{ $opt }} / page</option>
                     @endforeach
-                </select>
+                </x-elastic-audit::select>
                 <span>Page {{ $page }} of {{ $totalPages }}</span>
             </div>
             <div class="flex gap-2">

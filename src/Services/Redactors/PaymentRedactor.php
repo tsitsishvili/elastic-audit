@@ -10,7 +10,8 @@ class PaymentRedactor extends SensitiveDataRedactor
 {
     public function buildPayload(array $headers, string $rawBody, int $maxBytes, int $previewBytes): RedactedHttpPayload
     {
-        if (config('http_logs.payment_body_mode') === 'metadata') {
+        // Fail closed: only an explicit 'preview' stores payment bodies.
+        if (config('http_logs.payment_body_mode') !== 'preview') {
             return new RedactedHttpPayload(
                 headers: $this->redactHeaders($headers),
                 body: null,

@@ -15,7 +15,7 @@ class SensitiveDataRedactorTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->redactor = new SensitiveDataRedactor;
+        $this->redactor = new SensitiveDataRedactor(bodyHashKey: 'test-key');
     }
 
     // ── Header redaction ────────────────────────────────────────────────────
@@ -523,7 +523,7 @@ class SensitiveDataRedactorTest extends TestCase
 
         $this->assertNull($payload->body);
         $this->assertNull($payload->bodyPreview);
-        $this->assertSame('sha256:'.hash('sha256', $rawBody), $payload->bodyHash);
+        $this->assertSame('hmac-sha256:'.hash_hmac('sha256', $rawBody, 'test-key'), $payload->bodyHash);
         $this->assertFalse($payload->bodyTruncated);
     }
 
@@ -917,7 +917,7 @@ class SensitiveDataRedactorTest extends TestCase
 
         $this->assertNull($payload->body);
         $this->assertNull($payload->bodyPreview);
-        $this->assertStringStartsWith('sha256:', (string) $payload->bodyHash);
+        $this->assertStringStartsWith('hmac-sha256:', (string) $payload->bodyHash);
     }
 
     public function test_form_body_with_more_fields_than_max_input_vars_is_stored_as_a_hash_only(): void
@@ -928,7 +928,7 @@ class SensitiveDataRedactorTest extends TestCase
         $payload = $this->redactor->buildPayload(['Content-Type' => 'application/x-www-form-urlencoded'], $body, 32768, 4096);
 
         $this->assertNull($payload->body);
-        $this->assertStringStartsWith('sha256:', (string) $payload->bodyHash);
+        $this->assertStringStartsWith('hmac-sha256:', (string) $payload->bodyHash);
     }
 
     public function test_non_ascii_text_and_big_integers_survive_re_encoding(): void
@@ -936,5 +936,106 @@ class SensitiveDataRedactorTest extends TestCase
         $payload = $this->redactor->buildPayload([], '{"name":"თბილისი","url":"https://a.test/x","id":12345678901234567890}', 32768, 4096);
 
         $this->assertSame('{"name":"თბილისი","url":"https://a.test/x","id":"12345678901234567890"}', $payload->bodyPreview);
+    }
+
+    public function test_undecodable_body_hash_is_null_without_a_key(): void
+    {
+        $this->assertNull((new SensitiveDataRedactor)->buildPayload([], 'plain text', 32768, 4096)->bodyHash);
+    }
+
+    public function test_undecodable_body_hash_depends_on_the_key(): void
+    {
+        $a = (new SensitiveDataRedactor(bodyHashKey: 'a'))->buildPayload([], '123456', 32768, 4096)->bodyHash;
+        $b = (new SensitiveDataRedactor(bodyHashKey: 'b'))->buildPayload([], '123456', 32768, 4096)->bodyHash;
+
+        $this->assertNotSame($a, $b);
+        $this->assertStringNotContainsString(hash('sha256', '123456'), (string) $a);
+    }
+
+    public function test_redacts_pii_and_card_variants_by_word(): void
+    {
+        $keys = ['customer_email', 'billingEmail', 'user-email', 'contact_phone', 'msisdn', 'cvv2', 'cvc2',
+            'security_code', 'card_security_code', 'card_no', 'cardNo', 'credit_card_number', 'creditCard',
+            'masked_pan', 'otp_code', 'sms_code', 'verification_code', 'personal_number', 'personalNo', 'iban_number'];
+
+        $result = $this->redactor->redactBody(array_fill_keys($keys, 'value'));
+
+        foreach ($keys as $key) {
+            $this->assertSame('[REDACTED]', $result[$key], "Key '{$key}' was not redacted");
+        }
+    }
+
+    public function test_pii_words_do_not_fire_mid_word_or_on_diagnostic_codes(): void
+    {
+        $keys = ['company_name', 'panel', 'japan', 'phonetic', 'emailer', 'status_code', 'error_code',
+            'currency_code', 'country_code', 'response_code'];
+
+        $this->assertSame(array_fill_keys($keys, 'v'), $this->redactor->redactBody(array_fill_keys($keys, 'v')));
+    }
+
+    public function test_redacts_pin_card_and_gateway_signature_keys(): void
+    {
+        $keys = ['pin', 'pins', 'pin_code', 'card_pin', 'pin_number', 'pin_block', 'pin_hash', 'new_pin', 'confirm_pin',
+            'currentPin', 'transaction_pin', 'payment_pin', 'cardholder_name', 'card_holder_name', 'telephone', 'cardnumber',
+            'creditcard', 'passport_no', 'mobile_no', 'card_expiry', 'card', 'hash', 'checksum', 'sign'];
+
+        $result = $this->redactor->redactBody(array_fill_keys($keys, 'value'));
+
+        foreach ($keys as $key) {
+            $this->assertSame('[REDACTED]', $result[$key], "Key '{$key}' was not redacted");
+        }
+    }
+
+    public function test_card_and_signature_rules_keep_lookalike_keys_visible(): void
+    {
+        $keys = ['shipping_address', 'spinner', 'pinned', 'pin_until', 'pin_type', 'is_pin_required', 'is_mobile', 'mobile_app',
+            'card_brand', 'card_last4', 'gift_card_id', 'hash_algorithm', 'checksum_type', 'sign_up_source', 'design'];
+
+        $this->assertSame(array_fill_keys($keys, 'v'), $this->redactor->redactBody(array_fill_keys($keys, 'v')));
+    }
+
+    public function test_keys_written_without_separators_are_still_redacted(): void
+    {
+        $keys = ['phonenumber', 'mobilenumber', 'nationalid', 'personalid', 'passportnumber', 'cardholder'];
+
+        $this->assertSame(
+            array_fill_keys($keys, '[REDACTED]'),
+            $this->redactor->redactBody(array_fill_keys($keys, 'value')),
+        );
+    }
+
+    public function test_nested_form_card_fields_are_redacted_with_their_parent(): void
+    {
+        $payload = $this->redactor->buildPayload(
+            ['Content-Type' => 'application/x-www-form-urlencoded'],
+            'card[number]=4111111111111111&card[cvc]=123&amount=1000',
+            32768,
+            4096,
+        );
+
+        $this->assertSame(['card' => '[REDACTED]', 'amount' => '1000'], $payload->body);
+        $this->assertStringNotContainsString('4111111111111111', (string) $payload->bodyPreview);
+    }
+
+    public function test_redacts_authentication_session_and_sign_headers(): void
+    {
+        $result = $this->redactor->redactHeaders([
+            'Authentication'   => 'x', 'X-Authentication' => 'x', 'Auth' => 'x', 'X-Auth' => 'x',
+            'Sign'             => 'x', 'X-Sign' => 'x', 'X-Session-Id' => 'x', 'X-Request-Id' => 'req-1',
+            'X-Sign-Up-Source' => 'web',
+        ]);
+
+        foreach (['Authentication', 'X-Authentication', 'Auth', 'X-Auth', 'Sign', 'X-Sign', 'X-Session-Id'] as $name) {
+            $this->assertSame('[REDACTED]', $result[$name], "Header '{$name}' was not redacted");
+        }
+        $this->assertSame('req-1', $result['X-Request-Id']);
+        $this->assertSame('web', $result['X-Sign-Up-Source']);
+    }
+
+    public function test_allow_list_overrides_the_exact_header_names(): void
+    {
+        $redactor = new SensitiveDataRedactor(headers: new RedactionRules(allow: ['x-sign']));
+
+        $this->assertSame('v', $redactor->redactHeaders(['X-Sign' => 'v'])['X-Sign']);
     }
 }

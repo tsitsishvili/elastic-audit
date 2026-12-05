@@ -31,8 +31,10 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="HTTP_LOGS_ENABLED" value="true"/>
         <env name="HTTP_LOGS_QUEUE" value="default"/>
+        <!-- A port nothing listens on: the suite runs queued jobs inline and must never index into a cluster
+             a developer has running on 9200. The integration smoke test takes its own ELASTICSEARCH_URL. -->
         <env name="LOG_ELASTICSEARCH_HOST" value="localhost"/>
-        <env name="LOG_ELASTICSEARCH_PORT" value="9200"/>
+        <env name="LOG_ELASTICSEARCH_PORT" value="1"/>
         <env name="LOG_ELASTICSEARCH_SCHEME" value="http"/>
         <env name="LOG_ELASTICSEARCH_INDEX_PREFIX" value="test_app"/>
         <env name="LOG_ELASTICSEARCH_REPLICAS" value="0"/>

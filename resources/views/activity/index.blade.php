@@ -70,7 +70,7 @@
         'to'             => 'To',
     ];
 
-    $field = 'ea-focus mt-1 h-10 w-full rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
+    $field = 'ea-input mt-1 h-10 w-full';
     $button = 'ea-focus inline-flex h-10 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
 @endphp
 
@@ -134,12 +134,13 @@
                 ] as $name => [$label, $values])
                     <label class="block">
                         <span class="text-xs font-medium text-slate-500 dark:text-slate-400">{{ $label }}</span>
-                        <select name="{{ $name }}" class="{{ $field }}">
+                        <x-elastic-audit::select name="{{ $name }}" class="mt-1 w-full" searchable>
                             <option value="">All</option>
-                            @foreach ($values as $opt)
+                            {{-- Keep a value set from a link even when it is outside the listed top terms. --}}
+                            @foreach (array_unique(array_filter([...$values, $filters[$name] ?? null])) as $opt)
                                 <option value="{{ $opt }}" @selected(($filters[$name] ?? '') === $opt)>{{ $opt }}</option>
                             @endforeach
-                        </select>
+                        </x-elastic-audit::select>
                     </label>
                 @endforeach
 
@@ -151,11 +152,11 @@
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Result</span>
-                    <select name="success" class="{{ $field }}">
+                    <x-elastic-audit::select name="success" class="mt-1 w-full">
                         <option value="">All</option>
                         <option value="1" @selected(in_array($filters['success'] ?? '', ['1', 'true'], true))>Success</option>
                         <option value="0" @selected(in_array($filters['success'] ?? '', ['0', 'false'], true))>Failure</option>
-                    </select>
+                    </x-elastic-audit::select>
                 </label>
 
                 <label class="block">
@@ -286,12 +287,11 @@
         <div class="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                 <label for="per-page" class="sr-only">Rows per page</label>
-                <select id="per-page" onchange="location.href=this.value"
-                        class="ea-focus rounded-md border-slate-300 bg-white py-1 text-xs shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                <x-elastic-audit::select id="per-page" onchange="location.href=this.value" class="min-w-28" size="sm">
                     @foreach ($perPageOptions as $opt)
                         <option value="{{ $withParams(['per_page' => $opt]) }}" @selected($opt === $perPage)>{{ $opt }} / page</option>
                     @endforeach
-                </select>
+                </x-elastic-audit::select>
                 <span>Page {{ $page }} of {{ $totalPages }}</span>
             </div>
             <div class="flex gap-2">

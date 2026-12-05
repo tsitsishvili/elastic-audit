@@ -5,7 +5,7 @@ sensitive data. Security reports are treated as a priority even when the affecte
 
 ## Supported Versions
 
-Only the latest stable major release receives security fixes. The currently supported line is `5.x`. Older major
+Only the latest stable major release receives security fixes. The currently supported line is `6.x`. Older major
 versions should be upgraded before reporting a version-specific problem unless their release notes explicitly state
 otherwise.
 
@@ -31,7 +31,10 @@ to alter application behavior. It:
 - Removes query strings, fragments, and URL credentials from stored URLs.
 - Resolves incoming provider/event/entity metadata only from trusted server-side request attributes.
 - Keeps dashboard routes behind application middleware and an explicit authorization callback.
-- Bounds HTTP body capture and treats undecodable bodies as hash-only metadata by default.
+- Bounds HTTP body capture and treats undecodable bodies as hash-only metadata by default; the hash is keyed.
+- Stores no payment provider bodies unless the application opts in.
+- Masks `$hidden` and encrypted-cast model attributes in automatic activity logs.
+- Encrypts its queued job payloads and refuses cross-site framing of its dashboards.
 - Emits sanitized failure diagnostics when an audit event cannot be captured or indexed.
 - Keeps optional performance documents limited to normalized operation names, timings, counts, attempts,
   status/exit codes, application/execution identity, and validated trace identifiers. SQL bindings, HTTP bodies,

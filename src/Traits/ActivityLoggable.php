@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Traits;
 
+use Illuminate\Database\Eloquent\Casts\AsEncryptedArrayObject;
+use Illuminate\Database\Eloquent\Casts\AsEncryptedCollection;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -35,7 +37,7 @@ trait ActivityLoggable
                 return;
             }
 
-            $model->logActivityEvent('deleted', []);
+            $model->logActivityEvent('deleted', $model->activityChangesForDelete());
         });
 
         if (in_array(SoftDeletes::class, class_uses_recursive(static::class), true)) {
@@ -44,7 +46,7 @@ trait ActivityLoggable
             });
 
             static::forceDeleted(function (self $model): void {
-                $model->logActivityEvent('force_deleted', []);
+                $model->logActivityEvent('force_deleted', $model->activityChangesForDelete());
             });
         }
     }
@@ -156,10 +158,10 @@ trait ActivityLoggable
 
     private function activityChangesForCreate(): array
     {
-        return array_map(
+        return $this->maskSecretActivityFields(array_map(
             fn ($value) => ['old' => null, 'new' => $value],
             $this->filterActivityFields($this->getAttributes()),
-        );
+        ));
     }
 
     private function activityChangesForUpdate(): array
@@ -175,7 +177,47 @@ trait ActivityLoggable
             ];
         }
 
+        return $this->maskSecretActivityFields($changes);
+    }
+
+    /**
+     * The row as it was stored, so a deletion shows what was removed. Raw
+     * originals rather than attributes: no casts or accessors run, and edits
+     * that were never saved are left out.
+     */
+    private function activityChangesForDelete(): array
+    {
+        return $this->maskSecretActivityFields(array_map(
+            fn ($value) => ['old' => $value, 'new' => null],
+            $this->filterActivityFields($this->getRawOriginal()),
+        ));
+    }
+
+    /**
+     * Hidden and encrypted-cast attributes are declared secrets: record that
+     * they changed, never their value, unless listed in $activityLogOnly.
+     */
+    private function maskSecretActivityFields(array $changes): array
+    {
+        $only = property_exists($this, 'activityLogOnly') ? $this->activityLogOnly : [];
+
+        foreach (array_keys($changes) as $field) {
+            if (! in_array($field, $only, true) && $this->isSecretActivityField((string) $field)) {
+                $changes[$field] = ['old' => '[REDACTED]', 'new' => '[REDACTED]'];
+            }
+        }
+
         return $changes;
+    }
+
+    private function isSecretActivityField(string $field): bool
+    {
+        return in_array($field, $this->getHidden(), true)
+            || $this->isEncryptedCastable($field)
+            || Str::startsWith(
+                (string) ($this->getCasts()[$field] ?? ''),
+                [AsEncryptedArrayObject::class, AsEncryptedCollection::class],
+            );
     }
 
     private function filterActivityFields(array $attrs): array

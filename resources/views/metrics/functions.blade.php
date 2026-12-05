@@ -80,7 +80,7 @@
             @endforeach
             <label for="fn-search" class="sr-only">Search functions</label>
             <input id="fn-search" type="search" name="name" value="{{ $filters['name'] ?? '' }}" placeholder="Search functions…"
-                   class="ea-focus h-10 w-full rounded-md border-slate-300 bg-white font-mono text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 sm:w-72 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                   class="ea-input h-10 w-full font-mono sm:w-72">
             @if (! empty($filters['name']))
                 <a href="{{ $link(['name' => null]) }}" class="ea-focus shrink-0 rounded-xs text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400">Clear</a>
             @endif
@@ -216,12 +216,11 @@
                         @if ($value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endif
                     @endforeach
                     <label class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400" for="fn-sort">Sort</label>
-                    <select id="fn-sort" name="sort" onchange="this.form.submit()"
-                            class="ea-focus h-9 rounded-md border-slate-300 bg-white text-sm shadow-xs dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    <x-elastic-audit::select id="fn-sort" name="sort" onchange="this.form.submit()" class="min-w-36" size="sm">
                         @foreach ($sorts as $key => $label)
                             <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
                         @endforeach
-                    </select>
+                    </x-elastic-audit::select>
                 </form>
             </div>
 

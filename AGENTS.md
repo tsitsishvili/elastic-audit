@@ -40,12 +40,15 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
 - Set a stable, unique `APP_NAME` in every application writing to shared aliases. Both subsystems snapshot indexed
   `service.*` and `execution.*` fields before queue dispatch. Do not replace them with activity metadata, which is not
   indexed.
+- `ActivityLoggable` records `$hidden` and encrypted-cast attributes as `[REDACTED]`, and records the stored row on
+  `deleted` / `force_deleted`. Do not list a secret attribute in `$activityLogOnly`: that opts it back in.
 - Raw SQL and query-builder writes bypass `ActivityLoggable`. Call `ActivityLog::record(...)` explicitly with meaningful
   changes after those writes; do not infer an audit trail from `DB::listen()` SQL text.
 - HTTP `userId` and activity `actorId` accept integers, strings, UUIDs, or null. The package indexes non-null ids as
   keyword strings; preserve the application's real identifier instead of coercing UUIDs or string ids to integers.
 - Logging dispatches queued jobs. Keep a worker running for the configured queues, and use `Bus::fake()` when asserting
-  dispatch in tests — unit tests must not require a live Elasticsearch cluster.
+  dispatch in tests — unit tests must not require a live Elasticsearch cluster. The jobs are encrypted, so dispatching
+  processes and workers must share `APP_KEY`.
 - Metrics are disabled by default. When enabled they automatically observe HTTP, completed queries, queue publish/run,
   commands, scheduled tasks, Redis, cache, mail, and notifications as transactions/spans. Sampled PHP profiles require
   `ext-excimer` (recommended) or modern `ext-xhprof` and use a separate profiles index. Keep both configured queues
@@ -60,8 +63,10 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
   for metrics or alerting; it intentionally contains no raw exception, headers, payloads, changes, or metadata.
 - Review redaction before capturing new headers, fields, or metadata. Treat every `redaction.allow` entry as a security
   exception, because allowed values are stored in clear text.
-- Bodies that do not decode to JSON or form key/value data (XML/SOAP, plain text) are stored as headers plus a raw-body
-  hash. Treat `HTTP_LOGS_UNDECODABLE_BODY_MODE=preview` like a `redaction.allow` entry: it stores those bodies in clear
+- Payment provider bodies are not stored unless `HTTP_LOGS_PAYMENT_BODY_MODE=preview`; treat that like a
+  `redaction.allow` entry.
+- Bodies that do not decode to JSON or form key/value data (XML/SOAP, plain text) are stored as headers plus a keyed
+  raw-body hash. Treat `HTTP_LOGS_UNDECODABLE_BODY_MODE=preview` like a `redaction.allow` entry: it stores those bodies in clear
   text, so opt in only when the provider's payloads are known to be secret-free. Bodies over
   `body_capture_max_bytes` (default 1 MB) are captured headers-only.
 - Default document retention comes from each subsystem's `retention_days` (both 360) / `retain_forever` config. Pass

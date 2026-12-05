@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature\Dashboard;
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
+use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
@@ -46,6 +48,43 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Overview')
             ->assertSee('Success rate');
+    }
+
+    public function test_dashboard_pages_refuse_framing_by_other_sites(): void
+    {
+        $this->get(route('http-logs.logs.index', [], false))
+            ->assertOk()
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            // A package CSP would make host CSP middleware (e.g. spatie/laravel-csp) skip these pages.
+            ->assertHeaderMissing('Content-Security-Policy');
+    }
+
+    public function test_dashboard_pages_keep_a_frame_policy_set_by_the_host(): void
+    {
+        $response = (new AuthorizeDashboard)->handle(
+            Request::create('/'),
+            fn () => response('ok')->header('X-Frame-Options', 'DENY'),
+        );
+
+        $this->assertSame('DENY', $response->headers->get('X-Frame-Options'));
+    }
+
+    public function test_filter_selects_use_the_select_component_and_keep_their_native_control(): void
+    {
+        $this->get(route('http-logs.logs.index', [], false))
+            ->assertOk()
+            // Lists that come from data get a search box; fixed enumerations do not.
+            ->assertSeeInOrder(['x-data="eaSelect(true)"', '<select x-ref="native" name="provider"'], false)
+            ->assertSeeInOrder(['x-data="eaSelect(false)"', '<select x-ref="native" name="direction"'], false)
+            // The inline handler stays on the native control, which the component drives.
+            ->assertSee('<select x-ref="native" id="per-page" onchange="location.href=this.value"', false);
+    }
+
+    public function test_a_filter_value_outside_the_listed_options_stays_selected(): void
+    {
+        $this->get(route('http-logs.logs.index', ['provider' => 'ghost-provider'], false))
+            ->assertOk()
+            ->assertSee('<option value="ghost-provider" selected>ghost-provider</option>', false);
     }
 
     public function test_overview_uses_versioned_local_assets_without_cdn_dependencies(): void

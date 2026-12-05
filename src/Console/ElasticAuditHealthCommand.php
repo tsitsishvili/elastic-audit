@@ -43,7 +43,7 @@ class ElasticAuditHealthCommand extends Command
     {
         $this->jsonOutput = (bool) $this->option('json');
         $this->checks     = [];
-        $failed           = false;
+        $failed           = $this->checkConnectionSecurity();
 
         if (! $client->ping()) {
             $this->recordError('Elasticsearch cluster is not reachable.');
@@ -53,7 +53,7 @@ class ElasticAuditHealthCommand extends Command
 
         $this->recordSuccess('Elasticsearch cluster reachable.');
 
-        $failed = $this->checkServiceIdentity();
+        $failed = $this->checkServiceIdentity() || $failed;
 
         $failed = $this->checkSubsystem(
             $client,
@@ -113,6 +113,33 @@ class ElasticAuditHealthCommand extends Command
         $failed = $this->checkLifecycle() || $failed;
 
         return $this->finish($failed);
+    }
+
+    private function checkConnectionSecurity(): bool
+    {
+        $failed   = false;
+        $caBundle = config('log_elasticsearch.ssl.ca_bundle');
+
+        if (is_string($caBundle) && $caBundle !== '' && ! is_readable($caBundle)) {
+            $this->recordError("Elasticsearch: ssl.ca_bundle [{$caBundle}] is not a readable file.");
+            $failed = true;
+        }
+
+        if ((string) config('log_elasticsearch.basicAuthentication.username', '') === ''
+            && (string) config('log_elasticsearch.api_key', '') === '') {
+            return $failed;
+        }
+
+        foreach ((array) config('log_elasticsearch.hosts', []) as $host) {
+            if (strtolower((string) ($host['scheme'] ?? 'https')) !== 'https') {
+                // Not an error: a cluster reached over a private network or a tunnel is a deliberate choice.
+                $this->recordInfo('Elasticsearch: credentials are sent over plain HTTP; set LOG_ELASTICSEARCH_SCHEME=https.');
+
+                break;
+            }
+        }
+
+        return $failed;
     }
 
     private function checkServiceIdentity(): bool
