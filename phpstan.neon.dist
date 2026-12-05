@@ -12,6 +12,9 @@ parameters:
         - resources/views
     ignoreErrors:
         -
+            identifier: function.alreadyNarrowedType
+            path: src/Support/EnvironmentFile.php
+        -
             message: '#Parameter \#1 \$view of function view expects view-string\|null, string given#'
             paths:
                 - src/Http/Controllers/*
