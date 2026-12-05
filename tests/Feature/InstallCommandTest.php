@@ -7,7 +7,10 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 use Dotenv\Dotenv;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
+use RuntimeException;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
@@ -29,10 +32,28 @@ class InstallCommandTest extends TestCase
 
     private const LOGIN_CHOICES = ['No login', 'Username and password', 'API key'];
 
+    private const CONFIRM = 'Create the lifecycle policy and %s on https://es.test:9201?';
+
     private string $directory;
+
+    /** @var array{0: ?string, 1: ?string}|null The server and env APP_CONFIG_CACHE from before a test changed it. */
+    private ?array $configCacheEnv = null;
 
     protected function tearDown(): void
     {
+        if ($this->configCacheEnv !== null) {
+            [$server, $env] = $this->configCacheEnv;
+            unset($_SERVER['APP_CONFIG_CACHE'], $_ENV['APP_CONFIG_CACHE']);
+
+            if ($server !== null) {
+                $_SERVER['APP_CONFIG_CACHE'] = $server;
+            }
+
+            if ($env !== null) {
+                $_ENV['APP_CONFIG_CACHE'] = $env;
+            }
+        }
+
         (new Filesystem)->deleteDirectory($this->directory);
 
         parent::tearDown();
@@ -234,6 +255,158 @@ class InstallCommandTest extends TestCase
             ->assertExitCode(0);
     }
 
+    public function test_creates_policy_and_missing_indexes_then_runs_health(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('Elasticsearch cluster reachable.')
+            ->assertExitCode(0);
+
+        $this->assertSame(1, $fake->policies);
+        $this->assertSame([
+            config('activity_logs.index_alias').'-000001',
+            config('http_logs.index_alias').'-000001',
+        ], $fake->created);
+        $this->assertSame(2, $fake->pings);
+    }
+
+    public function test_existing_write_alias_is_not_rolled_over(): void
+    {
+        $fake          = $this->fakeCluster();
+        $fake->aliases = [config('activity_logs.index_alias_write')];
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true])
+            ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'yes')
+            ->expectsOutputToContain('php artisan activity-logs:rollover')
+            ->assertExitCode(0);
+
+        $this->assertSame([config('http_logs.index_alias').'-000001'], $fake->created);
+        $this->assertSame([], $fake->rolledOver);
+    }
+
+    public function test_declining_the_confirmation_skips_with_commands_printed(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'no')
+            ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->assertExitCode(0);
+
+        $this->assertSame(0, $fake->policies);
+        $this->assertSame([], $fake->created);
+    }
+
+    public function test_unreachable_cluster_skips_with_commands_printed(): void
+    {
+        $fake            = $this->fakeCluster();
+        $fake->reachable = false;
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsOutputToContain('https://es.test:9201')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->assertExitCode(0);
+
+        $this->assertSame(1, $fake->pings);
+        $this->assertSame(0, $fake->policies);
+        $this->assertSame([], $fake->created);
+    }
+
+    public function test_no_elasticsearch_flag_skips(): void
+    {
+        $this->bindUntouchableClient();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:metrics:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->doesntExpectOutputToContain('http-logs:create-index')
+            ->assertExitCode(0);
+    }
+
+    public function test_cached_config_skips(): void
+    {
+        $this->configCacheEnv = [$_SERVER['APP_CONFIG_CACHE'] ?? null, $_ENV['APP_CONFIG_CACHE'] ?? null];
+        file_put_contents($this->directory.'/config-cache.php', '<?php return [];');
+        $_SERVER['APP_CONFIG_CACHE'] = $_ENV['APP_CONFIG_CACHE'] = $this->directory.'/config-cache.php';
+        // Newer Laravel memoises the check at boot; forgetting it makes the next call look for the file.
+        $this->app->forgetInstance('config_loaded_from_cache');
+        $this->assertTrue($this->app->configurationIsCached());
+        $this->bindUntouchableClient();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsOutputToContain('config:clear')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->assertExitCode(0);
+    }
+
+    public function test_failed_index_step_stops_the_rest(): void
+    {
+        $fake          = $this->fakeCluster();
+        $fake->failing = config('activity_logs.index_alias');
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('php artisan http-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->assertExitCode(1);
+
+        $this->assertSame(1, $fake->policies);
+        $this->assertSame([], $fake->created);
+        $this->assertSame(1, $fake->pings, 'health must not run');
+    }
+
+    public function test_health_failure_keeps_exit_zero(): void
+    {
+        $this->fakeCluster();
+        config(['http_logs.enums.provider' => null]);
+        $error = 'HTTP logs: enums.provider must be a string-backed enum';
+
+        $exitCode = $this->withoutMockingConsoleOutput()
+            ->artisan('elastic-audit:install', ['--http' => true, '--no-interaction' => true]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exitCode);
+        $this->assertSame(2, substr_count($output, $error), $output);
+        $this->assertStringContainsString($error, Str::after($output, "What's left"));
+    }
+
+    public function test_profiles_index_is_created_after_metrics(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--profiles' => true, '--no-interaction' => true])->assertExitCode(0);
+
+        $this->assertSame([
+            config('elastic_audit_metrics.index_alias').'-000001',
+            config('elastic_audit_metrics.profiles.index_alias').'-000001',
+        ], $fake->created);
+    }
+
+    public function test_next_steps_list_queues_once(): void
+    {
+        config([
+            'activity_logs.queue'                  => 'default',
+            'elastic_audit_metrics.queue'          => 'elastic-audit-metrics',
+            'elastic_audit_metrics.profiles.queue' => 'elastic-audit-metrics',
+        ]);
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--profiles' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('php artisan queue:work --queue=default,elastic-audit-metrics')
+            ->assertExitCode(0);
+    }
+
+    public function test_next_steps_mention_dashboard_and_mcp_auth(): void
+    {
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--mcp' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('Dashboard::auth')
+            ->expectsOutputToContain('ElasticAuditMcp::auth')
+            ->assertExitCode(0);
+    }
+
     protected function defineEnvironment($app): void
     {
         $this->directory = sys_get_temp_dir().'/elastic-audit-install-'.bin2hex(random_bytes(6));
@@ -245,6 +418,88 @@ class InstallCommandTest extends TestCase
         $app->usePublicPath($this->directory.'/public');
         $app->useEnvironmentPath($this->directory);
         $app['config']->set('app.name', 'shop');
+        $app['config']->set('log_elasticsearch.hosts.0', ['host' => 'es.test', 'port' => 9201, 'scheme' => 'https']);
+    }
+
+    /** A cluster double that records the setup calls; aliases put during the run count as existing. */
+    private function fakeCluster(): FakeLogElasticsearchClient
+    {
+        $fake = new class extends FakeLogElasticsearchClient
+        {
+            public bool $reachable = true;
+
+            /** @var list<string> */
+            public array $aliases = [];
+
+            /** Read alias whose index creation fails. */
+            public ?string $failing = null;
+
+            public int $pings = 0;
+
+            public int $policies = 0;
+
+            /** @var list<string> */
+            public array $created = [];
+
+            /** @var list<string> */
+            public array $rolledOver = [];
+
+            public function ping(): bool
+            {
+                $this->pings++;
+
+                return $this->reachable;
+            }
+
+            public function existsIndex(string $index): bool
+            {
+                return false;
+            }
+
+            public function existsAlias(string $name): bool
+            {
+                return in_array($name, $this->aliases, true);
+            }
+
+            public function putAlias(string $index, string $name, array $params = []): void
+            {
+                $this->aliases[] = $name;
+            }
+
+            public function putLifecyclePolicy(string $name, array $policy): void
+            {
+                $this->policies++;
+            }
+
+            public function createIndex(array $params): array
+            {
+                if ($this->failing !== null && str_starts_with($params['index'], $this->failing.'-')) {
+                    throw new RuntimeException('index refused');
+                }
+
+                $this->created[] = $params['index'];
+
+                return [];
+            }
+
+            public function rollover(string $alias, array $conditions, ?string $newIndex = null): array
+            {
+                $this->rolledOver[] = $alias;
+
+                return ['rolled_over' => true];
+            }
+        };
+
+        $this->app->instance(LogElasticsearchClientInterface::class, $fake);
+
+        return $fake;
+    }
+
+    private function bindUntouchableClient(): void
+    {
+        $client = $this->createMock(LogElasticsearchClientInterface::class);
+        $client->expects($this->never())->method($this->anything());
+        $this->app->instance(LogElasticsearchClientInterface::class, $client);
     }
 
     private function answerConnectionQuestions(): PendingCommand

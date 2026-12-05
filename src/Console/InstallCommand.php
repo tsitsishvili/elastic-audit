@@ -9,11 +9,14 @@ use Illuminate\Console\Command;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchUrl;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
+use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\multiselect;
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\select;
@@ -94,6 +97,13 @@ class InstallCommand extends Command
     /** Written empty to .env.example. */
     private const SECRETS = ['LOG_ELASTICSEARCH_PASSWORD' => '', 'LOG_ELASTICSEARCH_API_KEY' => ''];
 
+    /** What is left to do by hand for each feature, with its guide section. Performance needs nothing. */
+    private const NEXT_STEPS = [
+        'activity' => 'Activity logs: add the ActivityLoggable trait to the models to log. See ACTIVITY_LOGS.md#automatic-model-logging-the-activityloggable-trait',
+        'http'     => 'HTTP logs: send outgoing calls through HttpLog::make(...), put IncomingHttpLogMiddleware on callback routes and fill in the enums in app/Enums/ElasticAudit. See AUDIT_LOGS.md#logging-outgoing-requests',
+        'profiles' => 'PHP profiles: install the Excimer or XHProf PHP extension. See METRICS.md#php-profiles-excimer-and-xhprof',
+    ];
+
     protected $signature = 'elastic-audit:install
         {--all : Set up every feature}
         {--activity : Set up activity logs}
@@ -105,9 +115,13 @@ class InstallCommand extends Command
 
     protected $description = 'Set up Elastic Audit features: config files, .env and Elasticsearch.';
 
+    /** @var list<string> Elasticsearch steps not run and health problems, repeated under "What's left". */
+    private array $left = [];
+
     public function handle(): int
     {
-        $flagged = array_values(array_filter(
+        $this->left = [];
+        $flagged    = array_values(array_filter(
             array_keys(self::FEATURES),
             fn (string $feature): bool => (bool) $this->option('all') || (bool) $this->option($feature),
         ));
@@ -122,8 +136,10 @@ class InstallCommand extends Command
 
         $this->publishFiles($features);
         $this->writeEnvironment($features, checklist: $flagged === []);
+        $succeeded = $this->setUpElasticsearch($features);
+        $this->printWhatsLeft($features);
 
-        return self::SUCCESS;
+        return $succeeded ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -315,6 +331,127 @@ class InstallCommand extends Command
 
         if ($connection !== []) {
             $this->laravel->forgetInstance(LogElasticsearchClientInterface::class);
+        }
+    }
+
+    /**
+     * Create the lifecycle policy and the missing indexes, then report health. Steps that are skipped or stopped are
+     * left as commands; false only when the policy or an index step failed.
+     *
+     * @param  list<string>  $features
+     */
+    private function setUpElasticsearch(array $features): bool
+    {
+        $indexes = array_filter(array_map(fn (string $feature): ?string => self::FEATURES[$feature]['index'], array_combine($features, $features)));
+        $hosts   = implode(', ', array_map(
+            fn (array $host): string => ($host['scheme'] ?? 'https').'://'.($host['host'] ?? 'localhost').':'.($host['port'] ?? 9200),
+            (array) config('log_elasticsearch.hosts'),
+        ));
+
+        $skipped = match (true) {
+            (bool) $this->option('no-elasticsearch')                               => 'Skipped the Elasticsearch steps (--no-elasticsearch).',
+            $this->laravel->configurationIsCached()                                => 'Skipped the Elasticsearch steps: the config is cached, so the new settings do not apply yet. Run php artisan config:clear first.',
+            ! $this->laravel->make(LogElasticsearchClientInterface::class)->ping() => "Skipped the Elasticsearch steps: Elasticsearch at {$hosts} is not reachable. Check the LOG_ELASTICSEARCH_* settings in .env.",
+            default                                                                => null,
+        };
+
+        if ($skipped !== null) {
+            $this->warn($skipped);
+            $this->leaveCommands(['elastic-audit:lifecycle-policy', ...array_values($indexes)]);
+
+            return true;
+        }
+
+        $client = $this->laravel->make(LogElasticsearchClientInterface::class);
+
+        // create-index rolls an existing write alias over, so an index that is set up is left alone.
+        foreach ($indexes as $feature => $command) {
+            if ($client->existsAlias((string) config(self::FEATURES[$feature]['alias']))) {
+                $this->info(self::FEATURES[$feature]['label'].' index is already set up. To start a new index anyway, run php artisan '.str_replace(':create-index', ':rollover', $command));
+                unset($indexes[$feature]);
+            }
+        }
+
+        $steps = ['elastic-audit:lifecycle-policy', ...array_values($indexes)];
+        $count = count($indexes).(count($indexes) === 1 ? ' index' : ' indexes');
+
+        if ($this->input->isInteractive() && ! confirm("Create the lifecycle policy and {$count} on {$hosts}?")) {
+            $this->leaveCommands($steps);
+
+            return true;
+        }
+
+        foreach ($steps as $i => $step) {
+            if ($this->call($step) !== self::SUCCESS) {
+                $this->error('Stopped the Elasticsearch steps. Fix the error above, then run the commands listed below.');
+                $this->leaveCommands(array_slice($steps, $i));
+
+                return false;
+            }
+        }
+
+        $this->runHealth();
+
+        return true;
+    }
+
+    /**
+     * Show the health report and keep its problems for "What's left". It never changes the exit code.
+     */
+    private function runHealth(): void
+    {
+        $output = new BufferedOutput;
+        $this->runCommand('elastic-audit:health', ['--json' => true], $output);
+
+        foreach (json_decode($output->fetch(), true)['checks'] ?? [] as ['status' => $status, 'message' => $message]) {
+            $this->line($message, ['ok' => 'info', 'error' => 'error'][$status] ?? null);
+
+            if ($status === 'error') {
+                $this->left[] = "Health: {$message}";
+            }
+        }
+    }
+
+    /** @param  list<string>  $commands  Elasticsearch steps not run; health always follows them. */
+    private function leaveCommands(array $commands): void
+    {
+        foreach ([...$commands, 'elastic-audit:health'] as $command) {
+            $this->left[] = "php artisan {$command}";
+        }
+    }
+
+    /** @param  list<string>  $features */
+    private function printWhatsLeft(array $features): void
+    {
+        $queues = array_unique(array_map(
+            fn (string $feature): string => (string) config(self::FEATURES[$feature]['queue']),
+            array_filter($features, fn (string $feature): bool => self::FEATURES[$feature]['queue'] !== null),
+        ));
+
+        $lines = [
+            ...$this->left,
+            ...($queues === [] ? [] : ['Start a queue worker: php artisan queue:work --queue='.implode(',', $queues).'. See AUDIT_LOGS.md#queues']),
+            ...array_values(array_intersect_key(self::NEXT_STEPS, array_flip($features))),
+        ];
+
+        if (array_intersect($features, self::DASHBOARD_FEATURES) !== []) {
+            $lines[] = 'Dashboards open only in the local environment until you set Dashboard::auth(). See AUDIT_LOGS.md#access-control';
+        }
+
+        if (in_array('mcp', $features, true)) {
+            if (! ElasticAuditMcp::laravelMcpSupported()) {
+                $lines[] = 'MCP server: run composer require laravel/mcp:^1.3. See MCP.md#install';
+            }
+
+            $lines[] = 'MCP server: it answers only in the local environment until you set ElasticAuditMcp::auth(). See MCP.md#who-can-use-it';
+            $lines[] = 'MCP server: set up Passport for the assistants\' login. See MCP.md#login-oauth-for-claude-and-chatgpt';
+        }
+
+        $this->newLine();
+        $this->info("What's left:");
+
+        foreach ($lines as $line) {
+            $this->line("  - {$line}");
         }
     }
 }
