@@ -74,8 +74,9 @@ How access is decided:
   allow-by-default.
 - A callback that throws counts as a denial. It never turns into a server error.
 - Tools are registered per person. A person who may read no source for a tool does not see that tool at all. A tool that
-  spans sources (`get_event`, `explain_trace`, `list_filter_values`) answers only from the sources the person may read
-  and reports the others under `hidden`.
+  spans sources (`get_event`, `explain_trace`, `list_filter_values`) answers only from the sources the person may read.
+  `explain_trace` and `list_filter_values` report the unavailable sources under `hidden`; `get_event` refuses a source
+  the person cannot read.
 
 ## Separate from dashboard access
 
@@ -129,7 +130,7 @@ Requiring Passport's `mcp:use` scope is optional. To make the server accept only
 ```
 
 `Mcp::oauthRoutes()` registers the `mcp:use` scope with Passport, and the `scope` middleware alias must be registered
-in your application. If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that call
+in your application (Passport's scope middleware; see the Passport documentation for its class). If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that call
 replaces the registered scopes.
 
 Developer tools such as Claude Code can use a personal token instead. Sanctum tokens work if you set the middleware to
@@ -170,7 +171,7 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 
 ## Tools
 
-All tools are read-only. Dates are ISO-8601 strings (`2026-12-01` or `2026-12-01T09:30:00`); a bare `to` date covers
+All tools are read-only. Dates are ISO-8601 strings (`2026-12-01` or `2026-12-01T09:30:00`). Times without an offset are read in the application timezone; include the offset (for example `Z`) to be exact. A bare `to` date covers
 the whole day, and `from` must not be after `to`. Filters are exact matches, and string filters are at most 200
 characters. `per_page` defaults to 25 and is at most 50; `page` starts at 1.
 
@@ -180,7 +181,7 @@ Source: `activity`. Who changed which record, when, what changed and whether it 
 record, pass `entity_type` and `entity_id` with `order=asc`.
 
 Arguments, all optional: `entity_type`, `entity_id`, `action`, `actor_type`, `actor_id`, `service`, `execution_type`,
-`execution_name`, `trace_id`, `success` (boolean), `from`, `to`, `order` (`asc` or `desc`, newest first by default),
+`execution_name`, `trace_id`, `request_id`, `success` (boolean), `from`, `to`, `order` (`asc` or `desc`, newest first by default),
 `page`, `per_page`.
 
 ### `search_http_logs`
@@ -196,7 +197,7 @@ Arguments, all optional: `provider`, `event_type`, `direction` (`incoming` or `o
 
 Sources: `activity`, `http`. One entry by its `event_id`, as returned by the search tools.
 
-Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused.
+Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused. For `http` it returns the full stored entry, including `http.url`, minus the `request` and `response` blocks (headers and bodies) unless `include_http_bodies` is `true`.
 
 ### `explain_trace`
 
@@ -224,7 +225,7 @@ to avoid guessing names.
 
 ## Audit trail of MCP use
 
-Every tool call is audited, including failed ones. The record is an activity entry:
+Every tool call that reaches the tool is audited, including failed ones. Calls rejected by validation, including the 10,000-result window check, are not recorded. The record is an activity entry:
 
 | Field         | Value                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------- |
@@ -241,7 +242,7 @@ being used.
 
 Two things to know:
 
-- **Calls to a tool the person cannot see are not audited.** `laravel/mcp` rejects a call to an unregistered tool as
+- **Some calls are not audited.** Calls rejected by argument validation (including the 10,000-result window check) never reach the audit. Calls to a tool the person cannot see are not audited either. `laravel/mcp` rejects a call to an unregistered tool as
   "not found" before any package code runs, so there is nothing to hook. Someone without access to any source sees no
   tools and cannot probe for them, but the attempt does not appear in the trail.
 - **The audit write fails open.** If recording throws, the failure is logged and the answer is still returned. Use the

@@ -140,6 +140,11 @@ class ExplainTraceToolTest extends TestCase
         $this->assertSame(50, $this->searchBody('activity')['size']);
     }
 
+    public function test_valid_trace_id_without_records_is_not_found(): void
+    {
+        $this->explain($this->tid)->assertOk()->assertStructuredContentPaths(['found' => false, 'rows' => []]);
+    }
+
     public function test_garbage_ids_never_crash(): void
     {
         foreach (['', str_repeat('x', 10000)] as $id) {

@@ -24,7 +24,6 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Facades\Mcp;
-use Laravel\Mcp\Server;
 use Psr\Http\Message\RequestInterface;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Console\CreateActivityLogIndexCommand;
@@ -52,6 +51,7 @@ use Tsitsishvili\ElasticAudit\Http\Controllers\DashboardAssetController;
 use Tsitsishvili\ElasticAudit\Http\HttpLogClientFactory;
 use Tsitsishvili\ElasticAudit\Http\Middleware\ApplicationMetricsMiddleware;
 use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
@@ -543,7 +543,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
 
     private function registerMcpRoutes(): void
     {
-        if (! (bool) config('elastic_audit_mcp.enabled', false) || ! class_exists(Server::class)) {
+        if (! (bool) config('elastic_audit_mcp.enabled', false) || ! ElasticAuditMcp::laravelMcpSupported()) {
             return;
         }
 

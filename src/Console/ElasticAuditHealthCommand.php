@@ -11,6 +11,7 @@ use Tsitsishvili\ElasticAudit\Contracts\EntityTypeContract;
 use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ActivityLogMapping;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\HttpLogMapping;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
@@ -888,6 +889,12 @@ class ElasticAuditHealthCommand extends Command
 
         if (! class_exists(Server::class)) {
             $this->recordError('MCP: enabled but laravel/mcp is not installed. Run composer require laravel/mcp.');
+
+            return true;
+        }
+
+        if (! ElasticAuditMcp::laravelMcpSupported()) {
+            $this->recordError('MCP: enabled but the installed laravel/mcp is too old. Run composer require laravel/mcp:^1.3.');
 
             return true;
         }

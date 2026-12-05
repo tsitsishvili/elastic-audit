@@ -41,12 +41,15 @@ class ListFilterValuesToolTest extends TestCase
     {
         $this->client->searchResponse = ['aggregations' => ['actions' => ['buckets' => [
             ['key' => 'order.updated'], ['key' => 'elastic_audit.mcp.tool_called'],
+        ]], 'entity_types' => ['buckets' => [
+            ['key' => 'order'], ['key' => 'elastic_audit_mcp'],
         ]]]];
 
         ElasticAuditServer::actingAs($this->user())->tool(ListFilterValuesTool::class, [])
             ->assertOk()
-            ->assertStructuredContentPaths(['activity.actions' => ['order.updated']])
-            ->assertDontSee('elastic_audit.mcp.');
+            ->assertStructuredContentPaths(['activity.actions' => ['order.updated'], 'activity.entity_types' => ['order']])
+            ->assertDontSee('elastic_audit.mcp.')
+            ->assertDontSee('elastic_audit_mcp');
     }
 
     public function test_disallowed_source_is_reported_hidden(): void
@@ -55,7 +58,8 @@ class ListFilterValuesToolTest extends TestCase
 
         ElasticAuditServer::actingAs($this->user())->tool(ListFilterValuesTool::class, [])
             ->assertOk()
-            ->assertStructuredContentMissingPaths(['http']);
+            ->assertStructuredContentMissingPaths(['http'])
+            ->assertStructuredContentPaths(['hidden' => ['http']]);
 
         Queue::assertPushed(LogActivityJob::class, fn (LogActivityJob $job): bool => $job->data->success === true
             && $job->data->metadata['hidden_sources'] === ['http']);

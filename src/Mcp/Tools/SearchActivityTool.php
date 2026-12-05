@@ -16,7 +16,7 @@ final class SearchActivityTool extends AuditTool
 {
     private const STRING_FILTERS = [
         'entity_type', 'entity_id', 'action', 'actor_type', 'actor_id',
-        'service', 'execution_type', 'execution_name', 'trace_id',
+        'service', 'execution_type', 'execution_name', 'trace_id', 'request_id',
     ];
 
     protected string $name = 'search_activity';
@@ -36,9 +36,10 @@ final class SearchActivityTool extends AuditTool
             'execution_type' => $schema->string()->description('Where it ran, for example http, queue, schedule or console.'),
             'execution_name' => $schema->string()->description('Route, job or command name.'),
             'trace_id'       => $schema->string()->description('Trace ID, to see the entries of one request.'),
+            'request_id'     => $schema->string()->description('Request ID, to see the entries of one request.'),
             'success'        => $schema->boolean()->description('Only successful (true) or failed (false) entries.'),
-            'from'           => $schema->string()->description('Earliest time, ISO 8601 (2026-12-01 or 2026-12-01T09:30:00).'),
-            'to'             => $schema->string()->description('Latest time, ISO 8601. A bare date includes the whole day.'),
+            'from'           => $schema->string()->description('Earliest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact.'),
+            'to'             => $schema->string()->description('Latest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact. A bare date includes the whole day.'),
             'order'          => $schema->string()->enum(['asc', 'desc'])->description('By time; desc (newest first) by default.'),
             'page'           => $schema->integer()->min(1)->description('Page number, from 1.'),
             'per_page'       => $schema->integer()->min(1)->max(50)->description('Results per page, 25 by default.'),

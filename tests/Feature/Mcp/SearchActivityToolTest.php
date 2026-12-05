@@ -72,6 +72,25 @@ class SearchActivityToolTest extends TestCase
         $this->assertSame(0, $body['from']);
     }
 
+    public function test_request_id_becomes_a_term_clause(): void
+    {
+        ElasticAuditServer::actingAs($this->user())->tool(SearchActivityTool::class, ['request_id' => 'req-1'])->assertOk();
+
+        $this->assertContains(['term' => ['request_id' => 'req-1']], $this->client->lastSearch()['body']['query']['bool']['filter']);
+    }
+
+    public function test_refusal_audit_lists_only_captured_hidden_sources(): void
+    {
+        config(['activity_logs.enabled' => false]);
+        Log::spy();
+
+        app(SearchActivityTool::class)->handle(new McpRequest(['entity_type' => 'order']), app(McpAuditTrail::class));
+
+        Log::shouldHaveReceived('info')->once()->with('Elastic Audit MCP tool call', Mockery::on(
+            fn (array $context): bool => $context['success'] === false && $context['hidden_sources'] === [],
+        ));
+    }
+
     public function test_open_ended_date_range_is_accepted(): void
     {
         ElasticAuditServer::actingAs($this->user())->tool(SearchActivityTool::class, ['to' => '2026-12-05'])->assertOk();

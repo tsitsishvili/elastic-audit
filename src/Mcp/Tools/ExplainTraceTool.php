@@ -175,7 +175,7 @@ final class ExplainTraceTool extends AuditTool
 
         return [
             'result' => [
-                'found'     => true,
+                'found'     => $rows !== [],
                 'trace_id'  => $traceId,
                 'rows'      => $rows,
                 'truncated' => $truncated,

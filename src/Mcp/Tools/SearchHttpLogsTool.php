@@ -40,8 +40,8 @@ final class SearchHttpLogsTool extends AuditTool
             'execution_name' => $schema->string()->description('Route, job or command name.'),
             'success'        => $schema->boolean()->description('Only successful (true) or failed (false) entries.'),
             'timeout'        => $schema->boolean()->description('Pass true to see only timed-out calls.'),
-            'from'           => $schema->string()->description('Earliest time, ISO 8601 (2026-12-01 or 2026-12-01T09:30:00).'),
-            'to'             => $schema->string()->description('Latest time, ISO 8601. A bare date includes the whole day.'),
+            'from'           => $schema->string()->description('Earliest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact.'),
+            'to'             => $schema->string()->description('Latest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact. A bare date includes the whole day.'),
             'page'           => $schema->integer()->min(1)->description('Page number, from 1.'),
             'per_page'       => $schema->integer()->min(1)->max(50)->description('Results per page, 25 by default.'),
         ];

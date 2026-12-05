@@ -9,6 +9,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
+use Tsitsishvili\ElasticAudit\Mcp\McpAuditTrail;
 
 #[IsReadOnly]
 final class ListFilterValuesTool extends AuditTool
@@ -49,10 +50,19 @@ final class ListFilterValuesTool extends AuditTool
             ));
         }
 
+        if (isset($result[DashboardAccess::ACTIVITY]['entity_types'])) {
+            $result[DashboardAccess::ACTIVITY]['entity_types'] = array_values(array_filter(
+                $result[DashboardAccess::ACTIVITY]['entity_types'],
+                fn ($type): bool => $type !== McpAuditTrail::ENTITY_TYPE,
+            ));
+        }
+
+        $hidden = $this->hiddenSources($allowed);
+
         return [
-            'result' => $result,
+            'result' => $result + ['hidden' => $hidden],
             'count'  => count($result),
-            'hidden' => $this->hiddenSources($allowed),
+            'hidden' => $hidden,
         ];
     }
 }

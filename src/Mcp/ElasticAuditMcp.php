@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Mcp;
 
 use Closure;
+use Composer\InstalledVersions;
+use Composer\Semver\VersionParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use InvalidArgumentException;
+use Laravel\Mcp\Server;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 
@@ -33,6 +36,14 @@ final class ElasticAuditMcp
     public static function auth(?Closure $callback): void
     {
         self::$authUsing = $callback;
+    }
+
+    /** laravel/mcp ^1.3 is installed; an older copy (for example through Boost) lacks APIs the tools use. */
+    public static function laravelMcpSupported(): bool
+    {
+        return class_exists(Server::class)
+            && InstalledVersions::isInstalled('laravel/mcp')
+            && InstalledVersions::satisfies(new VersionParser, 'laravel/mcp', '^1.3');
     }
 
     public static function captured(string $source): bool

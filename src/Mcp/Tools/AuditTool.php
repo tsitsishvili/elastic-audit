@@ -59,7 +59,7 @@ abstract class AuditTool extends Tool
 
         try {
             $allowed = ElasticAuditMcp::allowedSources(request(), $this->sources());
-            $hidden  = array_values(array_diff($this->sources(), $allowed));
+            $hidden  = $this->hiddenSources($allowed);
 
             if ($allowed === []) {
                 throw new AccessDenied;
@@ -67,7 +67,7 @@ abstract class AuditTool extends Tool
 
             ['result' => $result, 'count' => $count, 'hidden' => $hidden] = $this->answer($arguments, $allowed);
 
-            $response = Response::structured(DocumentShaper::truncate($result) + ['notice' => self::NOTICE]);
+            $response = Response::structured([...DocumentShaper::truncate($result), 'notice' => self::NOTICE]);
             $success  = true;
         } catch (AccessDenied) {
             $response = Response::error(self::ACCESS_DENIED);
