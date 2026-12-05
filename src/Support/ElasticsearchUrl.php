@@ -33,6 +33,10 @@ final class ElasticsearchUrl
             throw new InvalidArgumentException('The Elasticsearch URL must be only a scheme, host and port, without a path, query or fragment.');
         }
 
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            throw new InvalidArgumentException('Do not put a username or password in the Elasticsearch URL; enter the login separately.');
+        }
+
         return ['host' => $host, 'port' => $parts['port'] ?? ($scheme === 'https' ? 443 : 80), 'scheme' => $scheme];
     }
 }

@@ -32,12 +32,13 @@ class ElasticsearchUrlTest extends TestCase
     public static function rejected(): array
     {
         return [
-            'empty'    => [''],
-            'ftp'      => ['ftp://es.example.com'],
-            'path'     => ['https://es.example.com/prefix'],
-            'query'    => ['https://es.example.com?x=1'],
-            'fragment' => ['https://es.example.com#x'],
-            'no host'  => ['https://:9200'],
+            'empty'       => [''],
+            'ftp'         => ['ftp://es.example.com'],
+            'path'        => ['https://es.example.com/prefix'],
+            'query'       => ['https://es.example.com?x=1'],
+            'fragment'    => ['https://es.example.com#x'],
+            'credentials' => ['https://user:pw@es.example.com'],
+            'no host'     => ['https://:9200'],
         ];
     }
 

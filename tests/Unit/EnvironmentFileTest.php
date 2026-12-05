@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 
 use Dotenv\Dotenv;
+use Illuminate\Support\Env;
 use PHPUnit\Framework\TestCase;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
@@ -24,6 +25,8 @@ class EnvironmentFileTest extends TestCase
 
     public function test_writes_new_keys_and_overwrites_only_when_asked(): void
     {
+        $this->skipWithoutWriter();
+
         file_put_contents($this->path, "HTTP_LOGS_ENABLED=false\n");
         $file = new EnvironmentFile($this->path, true);
 
@@ -46,6 +49,8 @@ class EnvironmentFileTest extends TestCase
 
     public function test_password_with_special_characters_round_trips(): void
     {
+        $this->skipWithoutWriter();
+
         file_put_contents($this->path, "APP_NAME=x\n");
 
         (new EnvironmentFile($this->path, true))->write(['LOG_ELASTICSEARCH_PASSWORD' => 'p@ss w#rd"x'], false);
@@ -58,6 +63,13 @@ class EnvironmentFileTest extends TestCase
         $this->assertFalse((new EnvironmentFile($this->path.'.missing', true))->writable());
         $this->assertFalse((new EnvironmentFile($this->path, false))->writable());
         $this->assertTrue((new EnvironmentFile($this->path, true))->writable());
+    }
+
+    private function skipWithoutWriter(): void
+    {
+        if (! method_exists(Env::class, 'writeVariables')) {
+            $this->markTestSkipped('Env::writeVariables needs Laravel 12.15+');
+        }
     }
 
     /** @return array<string, string|null> */
