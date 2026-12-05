@@ -99,8 +99,17 @@ request bodies, SQL bindings, query strings, message content, cache keys, Redis 
     [Dashboard](ACTIVITY_LOGS.md#activity-dashboard)
 - [Metrics Guide](METRICS.md) — transactions/spans, W3C propagation, Excimer-first profiling, performance dashboard,
   security, separate metrics/profile indices, queues, and retention.
+- [MCP Server Guide](MCP.md) — optional read-only MCP server that lets Claude, ChatGPT and other assistants query the
+  audit trail, with per-source access control, OAuth setup and a record of every tool call.
 - [Agent Guide](AGENTS.md) — condensed rules, examples, and safety invariants for AI coding agents integrating the
   package. See [AI Agents](#ai-agents) for how to deliver it to an agent.
+
+## MCP server
+
+An optional, read-only [MCP server](MCP.md) lets authorised people ask Claude, ChatGPT or Claude Code about the audit
+trail. It needs `laravel/mcp`, is off by default (`ELASTIC_AUDIT_MCP_ENABLED`), and decides access per source with
+`ElasticAuditMcp::auth()`, separately from `Dashboard::auth()`. Results are sent to the AI vendor, so enable it only
+where your agreement with that vendor covers audit data. See the [MCP guide](MCP.md).
 
 ## Quick Start
 

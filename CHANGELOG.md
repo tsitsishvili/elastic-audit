@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional read-only MCP server (`laravel/mcp`, off by default) for Claude, ChatGPT and other assistants, with the tools
+  `search_activity`, `search_http_logs`, `get_event`, `explain_trace` and `list_filter_values`. Access is decided per
+  source by `ElasticAuditMcp::auth()`, separately from `Dashboard::auth()`, and is limited to the `local` environment
+  until a callback is registered. Every tool call is audited as `elastic_audit.mcp.tool_called`, and
+  `elastic-audit:health` checks the route. See [MCP.md](MCP.md).
+
 ## [6.0.0] - 2026-12-05
 
 These changes close gaps in what the package stores and how it connects. Several defaults change, so this is a major
