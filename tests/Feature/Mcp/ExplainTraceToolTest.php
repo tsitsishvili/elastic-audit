@@ -7,6 +7,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature\Mcp;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Mcp\Server\McpServiceProvider;
+use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\ExplainTraceTool;
@@ -100,11 +101,33 @@ class ExplainTraceToolTest extends TestCase
         for ($i = 0; $i < 300; $i++) {
             $this->docs['metrics'][] = ['kind' => 'span', 'type' => 'db', 'name' => "s$i", '@timestamp' => '2026-01-01T00:00:00Z', 'trace' => ['id' => $this->tid]];
         }
-        $this->totals['metrics'] = 1200;
 
         $this->explain($this->tid)->assertOk()
-            ->assertStructuredContentPaths(['truncated.metrics' => 1200, 'rows.199.kind' => 'span'])
+            ->assertStructuredContentPaths(['truncated.metrics' => 300, 'rows.199.kind' => 'span'])
             ->assertStructuredContentMissingPaths(['rows.200']);
+    }
+
+    public function test_one_failing_source_on_the_request_id_path_is_listed(): void
+    {
+        $this->docs['activity']       = [$this->activity('e1') + ['request_id' => 'req-1']];
+        $resolver                     = $this->client->searchResolver;
+        $this->client->searchResolver = fn (array $p): array => $p['index'] === config('http_logs.index_alias')
+            ? throw new \RuntimeException('boom')
+            : $resolver($p);
+
+        $this->explain('req-1')->assertOk()->assertStructuredContentPaths(['found' => true]);
+
+        $this->explain('req-9')->assertOk()->assertStructuredContentPaths(['found' => false, 'incomplete' => true, 'failed' => ['http']]);
+    }
+
+    public function test_every_source_failing_is_a_generic_error_and_audited_as_failed(): void
+    {
+        $this->client->searchResolver = fn () => throw new \RuntimeException('secret boom');
+
+        $this->explain('req-1')->assertHasErrors(['Elastic Audit could not read its log store. Try again later.'])->assertDontSee('secret boom');
+        $this->explain($this->tid)->assertHasErrors(['Elastic Audit could not read its log store. Try again later.']);
+
+        Queue::assertPushed(LogActivityJob::class, fn (LogActivityJob $job): bool => $job->data->success === false);
     }
 
     public function test_audit_rows_capped_at_50_and_reported(): void

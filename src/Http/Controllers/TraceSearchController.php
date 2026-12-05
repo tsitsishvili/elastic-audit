@@ -57,6 +57,6 @@ final class TraceSearchController
                 : redirect()->route(self::SOURCES[$source]['index'], ['request_id' => $id]);
         }
 
-        return response()->view('elastic-audit::metrics.search-miss', ['id' => $id, 'incomplete' => $failed], 404);
+        return response()->view('elastic-audit::metrics.search-miss', ['id' => $id, 'incomplete' => $failed !== []], 404);
     }
 }

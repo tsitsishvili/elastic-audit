@@ -31,12 +31,12 @@ final class TraceLookup
 
     /**
      * @param  list<string>  $sources  DashboardAccess::HTTP and/or ACTIVITY, searched in this order
-     * @return array{matches: list<array{source: string, doc: array<string, mixed>}>, failed: bool}
+     * @return array{matches: list<array{source: string, doc: array<string, mixed>}>, failed: list<string>}
      */
     public function matches(string $id, array $sources, int $perSource = 25): array
     {
         $found  = [];
-        $failed = false;
+        $failed = [];
 
         foreach ([DashboardAccess::HTTP => $this->http, DashboardAccess::ACTIVITY => $this->activity] as $source => $query) {
             if (! in_array($source, $sources, true)) {
@@ -52,7 +52,7 @@ final class TraceLookup
             } catch (Throwable $exception) {
                 // One failing source must not break the search of the other.
                 Log::error('Elastic Audit trace search query failed', ['source' => $source, 'error' => $exception->getMessage()]);
-                $failed = true;
+                $failed[] = $source;
 
                 continue;
             }

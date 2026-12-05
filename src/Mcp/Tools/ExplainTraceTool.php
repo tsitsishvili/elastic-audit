@@ -55,7 +55,13 @@ final class ExplainTraceTool extends AuditTool
 
         if ($traceId === null) {
             $lookup = app(TraceLookup::class)->matches($id, $audit);
-            $found  = array_values(array_filter($lookup['matches'], fn (array $match): bool => ! $this->isMcpRecord($match)));
+
+            // Every queried source failed: an outage, not an empty answer.
+            if ($audit !== [] && count($lookup['failed']) === count($audit)) {
+                throw new RuntimeException('Every trace source failed.');
+            }
+
+            $found = array_values(array_filter($lookup['matches'], fn (array $match): bool => ! $this->isMcpRecord($match)));
 
             if (($traceId = TraceLookup::firstTraceId($found)) === null) {
                 return [
@@ -68,7 +74,8 @@ final class ExplainTraceTool extends AuditTool
                                 ? DocumentShaper::activity($match['doc'])
                                 : DocumentShaper::httpSummary($match['doc']),
                         ], $found),
-                        'incomplete' => $lookup['failed'],
+                        'incomplete' => $lookup['failed'] !== [],
+                        'failed'     => $lookup['failed'],
                         'hidden'     => $hidden,
                     ],
                     'count'  => count($found),
@@ -87,10 +94,11 @@ final class ExplainTraceTool extends AuditTool
      */
     private function trace(string $traceId, array $allowed, array $audit, array $hidden): array
     {
-        $failed    = [];
-        $truncated = [];
-        $metrics   = [];
-        $docs      = [DashboardAccess::HTTP => [], DashboardAccess::ACTIVITY => []];
+        $failed       = [];
+        $truncated    = [];
+        $metrics      = [];
+        $metricsTotal = 0;
+        $docs         = [DashboardAccess::HTTP => [], DashboardAccess::ACTIVITY => []];
 
         $attempt = function (string $source, callable $read) use (&$failed): ?array {
             try {
@@ -105,7 +113,8 @@ final class ExplainTraceTool extends AuditTool
 
         if (in_array(DashboardAccess::METRICS, $allowed, true)
             && ($result = $attempt(DashboardAccess::METRICS, fn () => app(MetricsDashboardQuery::class)->trace($traceId))) !== null) {
-            $metrics = $result['hits'];
+            $metrics      = $result['hits'];
+            $metricsTotal = $result['total'];
 
             if ($result['total'] > count($metrics)) {
                 $truncated[DashboardAccess::METRICS] = $result['total'];
@@ -140,7 +149,11 @@ final class ExplainTraceTool extends AuditTool
 
         $timeline = TraceTimeline::build($metrics, $docs[DashboardAccess::HTTP], $docs[DashboardAccess::ACTIVITY]);
         $budget   = self::MAX_SPANS;
-        $rows     = [];
+        $spanRows = array_sum(array_map(
+            static fn (array $row): int => in_array($row['kind'], ['activity', 'http'], true) ? 0 : 1 + count($row['children'] ?? []),
+            $timeline['rows'],
+        ));
+        $rows = [];
 
         foreach ($timeline['rows'] as $row) {
             if ($row['kind'] === 'activity' || $row['kind'] === 'http') {
@@ -153,6 +166,11 @@ final class ExplainTraceTool extends AuditTool
             if ($budget > 0) {
                 $rows[] = $this->span($row, $budget);
             }
+        }
+
+        // The span budget cut spans that Elasticsearch did return: report it like a short fetch.
+        if (self::MAX_SPANS - $budget < $spanRows) {
+            $truncated[DashboardAccess::METRICS] = max($metricsTotal, count($metrics));
         }
 
         return [
