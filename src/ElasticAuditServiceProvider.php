@@ -282,14 +282,21 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->registerMcpRoutes();
 
         if ($this->app->runningInConsole()) {
-            $this->publishes([
-                __DIR__.'/../config/http_logs.php'             => config_path('http_logs.php'),
-                __DIR__.'/../config/log_elasticsearch.php'     => config_path('log_elasticsearch.php'),
-                __DIR__.'/../config/activity_logs.php'         => config_path('activity_logs.php'),
-                __DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php'),
-                __DIR__.'/../config/elastic_audit_mcp.php'     => config_path('elastic_audit_mcp.php'),
-                __DIR__.'/../stubs/Enums/ElasticAudit'         => app_path('Enums/ElasticAudit'),
-            ], 'elastic-audit');
+            $featurePublishes = [
+                'elastic-audit-elasticsearch' => [__DIR__.'/../config/log_elasticsearch.php' => config_path('log_elasticsearch.php')],
+                'elastic-audit-activity'      => [__DIR__.'/../config/activity_logs.php' => config_path('activity_logs.php')],
+                'elastic-audit-http'          => [
+                    __DIR__.'/../config/http_logs.php'     => config_path('http_logs.php'),
+                    __DIR__.'/../stubs/Enums/ElasticAudit' => app_path('Enums/ElasticAudit'),
+                ],
+                'elastic-audit-metrics' => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
+                'elastic-audit-mcp'     => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
+            ];
+
+            foreach ($featurePublishes as $tag => $paths) {
+                $this->publishes($paths, $tag);
+                $this->publishes($paths, 'elastic-audit');
+            }
 
             $this->publishes([
                 __DIR__.'/../resources/views' => resource_path('views/vendor/elastic-audit'),
