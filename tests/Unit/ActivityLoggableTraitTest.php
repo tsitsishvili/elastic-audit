@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 
 use Illuminate\Database\Capsule\Manager as Capsule;
+use Illuminate\Database\Eloquent\Casts\AsEncryptedArrayObject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Auth;
@@ -45,7 +46,7 @@ class TraitTestSoftOrder extends Model
     protected array $activityLogExcept = [];
 }
 
-class TraitTestCastOrder extends Model
+class TraitTestSecretOrder extends Model
 {
     use ActivityLoggable;
 
@@ -57,9 +58,29 @@ class TraitTestCastOrder extends Model
 
     protected $casts = ['note' => 'encrypted'];
 
+    protected $hidden = ['amount'];
+
     protected string $activityEntityType = 'order';
 
     protected array $activityLogExcept = [];
+}
+
+class TraitTestEncryptedObjectOrder extends TraitTestOrder
+{
+    protected $casts = ['note' => AsEncryptedArrayObject::class];
+}
+
+class TraitTestOptInSecretOrder extends TraitTestSecretOrder
+{
+    protected array $activityLogOnly = ['amount', 'note'];
+}
+
+class TraitTestMutatedOrder extends TraitTestOrder
+{
+    public function getStatusAttribute(string $value): string
+    {
+        return strtoupper($value);
+    }
 }
 
 class ActivityLoggableTraitTest extends TestCase
@@ -127,34 +148,143 @@ class ActivityLoggableTraitTest extends TestCase
         });
     }
 
-    public function test_updated_diff_keeps_cast_attributes_in_stored_form(): void
+    public function test_encrypted_and_hidden_attribute_values_are_never_logged(): void
     {
-        $order = TraitTestCastOrder::create(['note' => 'old plaintext']);
         Bus::fake();
 
-        $order->update(['note' => 'new plaintext']);
+        $order = TraitTestSecretOrder::create(['status' => 'pending', 'amount' => 100, 'note' => 'GE00-SECRET-IBAN']);
+        $order->update(['status' => 'paid', 'note' => 'GE11-NEW-IBAN']);
+
+        $jobs = Bus::dispatched(LogActivityJob::class);
+        $this->assertCount(2, $jobs);
+
+        $masked = ['old' => '[REDACTED]', 'new' => '[REDACTED]'];
+        $this->assertSame($masked, $jobs[0]->data->changes['note']);
+        $this->assertSame($masked, $jobs[0]->data->changes['amount']);
+        $this->assertSame($masked, $jobs[1]->data->changes['note']);
+        $this->assertArrayNotHasKey('amount', $jobs[1]->data->changes);
+    }
+
+    public function test_update_touching_only_a_hidden_attribute_is_still_logged(): void
+    {
+        $order = TraitTestSecretOrder::create(['status' => 'pending', 'amount' => 100]);
+        Bus::fake();
+
+        $order->update(['amount' => 250]);
+
+        Bus::assertDispatched(
+            LogActivityJob::class,
+            fn (LogActivityJob $job): bool => $job->data->changes === ['amount' => ['old' => '[REDACTED]', 'new' => '[REDACTED]']],
+        );
+    }
+
+    public function test_opted_in_encrypted_attribute_is_logged_as_ciphertext_only(): void
+    {
+        $order = TraitTestOptInSecretOrder::create(['status' => 'pending', 'amount' => 100, 'note' => 'GE00-SECRET-IBAN']);
+        Bus::fake();
+
+        $order->update(['note' => 'GE11-NEW-IBAN']);
 
         Bus::assertDispatched(LogActivityJob::class, function (LogActivityJob $job) {
-            $note = $job->data->changes['note'];
+            $json = (string) json_encode($job->data->changes);
 
             // Both sides stay as stored (ciphertext); the cast must not decrypt the old value.
-            return ! str_contains(serialize($note), 'plaintext')
-                && is_string($note['old'])
-                && is_string($note['new']);
+            return isset($job->data->changes['note']['old'], $job->data->changes['note']['new'])
+                && ! str_contains($json, 'GE00-SECRET-IBAN')
+                && ! str_contains($json, 'GE11-NEW-IBAN');
         });
     }
 
-    public function test_deleted_dispatches_job_with_empty_changes(): void
+    public function test_updated_old_value_is_the_raw_original(): void
     {
-        $order = TraitTestOrder::create(['status' => 'pending', 'amount' => 100]);
+        $order = TraitTestMutatedOrder::create(['status' => 'pending']);
+        Bus::fake();
+
+        $order->update(['status' => 'paid']);
+
+        Bus::assertDispatched(
+            LogActivityJob::class,
+            fn (LogActivityJob $job): bool => $job->data->changes['status'] === ['old' => 'pending', 'new' => 'paid'],
+        );
+    }
+
+    public function test_encrypted_class_cast_attributes_are_masked(): void
+    {
+        $order = TraitTestEncryptedObjectOrder::create(['status' => 'pending', 'note' => ['iban' => 'GE00-SECRET-IBAN']]);
+        Bus::fake();
+
+        $order->update(['note' => ['iban' => 'GE11-NEW-IBAN']]);
+
+        Bus::assertDispatched(
+            LogActivityJob::class,
+            fn (LogActivityJob $job): bool => $job->data->changes['note'] === ['old' => '[REDACTED]', 'new' => '[REDACTED]'],
+        );
+    }
+
+    public function test_deleted_dispatches_job_with_the_stored_row_as_old_values(): void
+    {
+        $order = TraitTestOrder::create(['status' => 'pending', 'amount' => 100])->fresh();
         Bus::fake(); // reset after create
 
         $order->delete();
 
-        Bus::assertDispatched(LogActivityJob::class, function (LogActivityJob $job) {
-            return $job->data->action === 'order.deleted'
-                && $job->data->changes === [];
-        });
+        $jobs = Bus::dispatched(LogActivityJob::class);
+        $this->assertCount(1, $jobs);
+        $this->assertSame('order.deleted', $jobs[0]->data->action);
+        $this->assertSame([
+            'id'         => ['old' => $order->id, 'new' => null],
+            'status'     => ['old' => 'pending', 'new' => null],
+            'amount'     => ['old' => 100, 'new' => null],
+            'note'       => ['old' => null, 'new' => null],
+            'deleted_at' => ['old' => null, 'new' => null],
+        ], $jobs[0]->data->changes);
+    }
+
+    public function test_deleted_records_the_stored_values_not_unsaved_edits(): void
+    {
+        $order         = TraitTestOrder::create(['status' => 'pending', 'amount' => 100])->fresh();
+        $order->status = 'paid';
+        Bus::fake();
+
+        $order->delete();
+
+        $this->assertSame(
+            ['old' => 'pending', 'new' => null],
+            Bus::dispatched(LogActivityJob::class)[0]->data->changes['status'],
+        );
+    }
+
+    public function test_deleted_honours_activity_log_only_and_except(): void
+    {
+        $order = new class extends TraitTestOrder
+        {
+            protected array $activityLogOnly = ['status', 'amount'];
+
+            protected array $activityLogExcept = ['amount'];
+        };
+        $order->fill(['status' => 'pending', 'amount' => 100])->save();
+        Bus::fake();
+
+        $order->delete();
+
+        $this->assertSame(
+            ['status' => ['old' => 'pending', 'new' => null]],
+            Bus::dispatched(LogActivityJob::class)[0]->data->changes,
+        );
+    }
+
+    public function test_deleted_never_logs_encrypted_or_hidden_attribute_values(): void
+    {
+        $order = TraitTestSecretOrder::create(['status' => 'pending', 'amount' => 100, 'note' => 'GE00-SECRET-IBAN']);
+        Bus::fake();
+
+        $order->delete();
+
+        $changes = Bus::dispatched(LogActivityJob::class)[0]->data->changes;
+        $masked  = ['old' => '[REDACTED]', 'new' => '[REDACTED]'];
+        $this->assertSame($masked, $changes['note']);
+        $this->assertSame($masked, $changes['amount']);
+        $this->assertSame(['old' => 'pending', 'new' => null], $changes['status']);
     }
 
     public function test_actor_type_is_user_when_authenticated(): void
@@ -357,13 +487,15 @@ class ActivityLoggableTraitTest extends TestCase
 
         $order->restore();
 
-        Bus::assertDispatched(LogActivityJob::class, fn (LogActivityJob $job) => $job->data->action === 'order.restored');
+        Bus::assertDispatched(LogActivityJob::class, fn (LogActivityJob $job) => $job->data->action === 'order.restored'
+            && $job->data->changes === []);
 
         Bus::fake();
 
         $order->forceDelete();
 
-        Bus::assertDispatched(LogActivityJob::class, fn (LogActivityJob $job) => $job->data->action === 'order.force_deleted');
+        Bus::assertDispatched(LogActivityJob::class, fn (LogActivityJob $job) => $job->data->action === 'order.force_deleted'
+            && $job->data->changes['status'] === ['old' => 'pending', 'new' => null]);
         Bus::assertNotDispatched(LogActivityJob::class, fn (LogActivityJob $job) => $job->data->action === 'order.deleted');
         Bus::assertDispatchedTimes(LogActivityJob::class, 1);
     }

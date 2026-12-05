@@ -9,11 +9,15 @@ $indexPrefix         = $explicitIndexPrefix !== null
     : ($applicationPrefix !== '' ? $applicationPrefix : 'app_logs');
 
 return [
+    /*
+     * The scheme defaults to https. Over http the credentials and every
+     * payload cross the network in clear text (the health command says so).
+     */
     'hosts' => [
         [
             'host'   => env('LOG_ELASTICSEARCH_HOST', 'localhost'),
             'port'   => env('LOG_ELASTICSEARCH_PORT', 9200),
-            'scheme' => env('LOG_ELASTICSEARCH_SCHEME', 'http'),
+            'scheme' => env('LOG_ELASTICSEARCH_SCHEME', 'https'),
         ],
     ],
 

@@ -20,24 +20,21 @@
           class="flex flex-wrap items-end gap-4" x-data="{ range: @js($range) }">
         <div class="flex flex-col gap-1">
             <label class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400" for="{{ $idPrefix }}-range-select">Range</label>
-            <select id="{{ $idPrefix }}-range-select" name="range" x-model="range"
-                    @change="$el.value !== 'custom' && $el.form.submit()"
-                    class="ea-focus h-10 rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+            <x-elastic-audit::select id="{{ $idPrefix }}-range-select" name="range" x-model="range" @change="$el.value !== 'custom' && $el.form.submit()" class="min-w-36">
                 @foreach ($ranges as $key => $meta)
                     <option value="{{ $key }}" @selected($range === $key)>{{ $meta['label'] }}</option>
                 @endforeach
                 <option value="custom" @selected($range === 'custom')>Custom range</option>
-            </select>
+            </x-elastic-audit::select>
         </div>
 
         <div class="flex flex-col gap-1">
             <label class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400" for="{{ $idPrefix }}-interval-select">Interval</label>
-            <select id="{{ $idPrefix }}-interval-select" name="interval" onchange="this.form.submit()"
-                    class="ea-focus h-10 rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+            <x-elastic-audit::select id="{{ $idPrefix }}-interval-select" name="interval" onchange="this.form.submit()" class="min-w-36">
                 @foreach ($intervals as $key => $label)
                     <option value="{{ $key }}" @selected($interval === $key)>{{ $label }}</option>
                 @endforeach
-            </select>
+            </x-elastic-audit::select>
         </div>
 
         <template x-if="range === 'custom'">
@@ -45,12 +42,12 @@
                 <div class="flex flex-col gap-1">
                     <label class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400" for="{{ $idPrefix }}-from-input">From</label>
                     <input id="{{ $idPrefix }}-from-input" type="datetime-local" name="from" value="{{ $fmtLocal(request('from')) }}"
-                           class="ea-focus h-10 rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input h-10">
                 </div>
                 <div class="flex flex-col gap-1">
                     <label class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400" for="{{ $idPrefix }}-to-input">To</label>
                     <input id="{{ $idPrefix }}-to-input" type="datetime-local" name="to" value="{{ $fmtLocal(request('to')) }}"
-                           class="ea-focus h-10 rounded-md border-slate-300 bg-white text-sm shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                           class="ea-input h-10">
                 </div>
                 <button type="submit" class="ea-focus h-10 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition hover:bg-indigo-700">Apply</button>
             </div>

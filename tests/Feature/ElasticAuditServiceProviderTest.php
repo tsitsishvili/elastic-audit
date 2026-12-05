@@ -28,6 +28,7 @@ use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInter
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
 use Tsitsishvili\ElasticAudit\Services\Redactors\HttpPayloadRedactorResolver;
+use Tsitsishvili\ElasticAudit\Services\Redactors\PaymentRedactor;
 use Tsitsishvili\ElasticAudit\Services\Redactors\SensitiveDataRedactor;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
@@ -390,5 +391,62 @@ class ElasticAuditServiceProviderTest extends TestCase
         $this->assertSame(2.0, $http->getConfig('connect_timeout'));
         $this->assertFalse($http->getConfig('verify'));
         $this->assertSame('ApiKey encoded-key', $transport->getHeaders()['Authorization'] ?? null);
+    }
+
+    public function test_http_redactors_use_a_keyed_raw_body_hash(): void
+    {
+        config(['http_logs.payment_body_mode' => 'preview']);
+
+        foreach ([SensitiveDataRedactor::class, PaymentRedactor::class] as $redactor) {
+            $hash = app($redactor)->buildPayload([], 'plain', 32768, 4096)->bodyHash;
+
+            $this->assertStringStartsWith('hmac-sha256:', (string) $hash, $redactor);
+            // Derived from APP_KEY, never the key itself.
+            $this->assertNotSame('hmac-sha256:'.hash_hmac('sha256', 'plain', (string) config('app.key')), $hash);
+        }
+    }
+
+    public function test_http_redactor_stores_no_raw_body_hash_without_app_key(): void
+    {
+        config(['app.key' => '']);
+        $this->app->forgetInstance(SensitiveDataRedactor::class);
+
+        $this->assertNull(app(SensitiveDataRedactor::class)->buildPayload([], 'plain', 32768, 4096)->bodyHash);
+    }
+
+    public function test_elasticsearch_scheme_defaults_to_https(): void
+    {
+        $key   = 'LOG_ELASTICSEARCH_SCHEME';
+        $saved = [getenv($key), $_ENV[$key] ?? null, $_SERVER[$key] ?? null];
+        putenv($key);
+        unset($_ENV[$key], $_SERVER[$key]);
+
+        try {
+            $config = require __DIR__.'/../../config/log_elasticsearch.php';
+        } finally {
+            if ($saved[0] !== false) {
+                putenv($key.'='.$saved[0]);
+            }
+
+            if ($saved[1] !== null) {
+                $_ENV[$key] = $saved[1];
+            }
+
+            if ($saved[2] !== null) {
+                $_SERVER[$key] = $saved[2];
+            }
+        }
+
+        $this->assertSame('https', $config['hosts'][0]['scheme']);
+    }
+
+    public function test_client_treats_a_host_without_a_scheme_as_https(): void
+    {
+        config(['log_elasticsearch.hosts' => [['host' => 'es.internal', 'port' => 9200]]]);
+
+        $client    = $this->app->make(LogElasticsearchClientInterface::class);
+        $transport = (new \ReflectionProperty($client, 'client'))->getValue($client)->getTransport();
+
+        $this->assertSame('https', $transport->getNodePool()->nextNode()->getUri()->getScheme());
     }
 }

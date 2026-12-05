@@ -67,6 +67,9 @@
     --ea-muted: #64748b;
     --ea-muted-soft: #94a3b8;
     --ea-accent: #4f46e5;
+    --ea-field: #ffffff;
+    --ea-field-border: #cbd5e1;
+    --ea-field-border-hover: #94a3b8;
   }
 
   .dark {
@@ -79,12 +82,101 @@
     --ea-muted: #a5b4c7;
     --ea-muted-soft: #768297;
     --ea-accent: #818cf8;
+    --ea-field: #0f1420;
+    --ea-field-border: #3a4459;
+    --ea-field-border-hover: #56627b;
   }
 
   body {
     background:
       linear-gradient(180deg, rgb(79 70 229 / 8%), transparent 280px),
       var(--ea-bg);
+  }
+}
+
+/*
+  Form controls. In the components layer so a size or font utility on the element (h-9, w-full, font-mono) still wins.
+  One look for text inputs, native selects and the custom select's button; the listbox styles sit below.
+*/
+@layer components {
+  .ea-input {
+    border: 1px solid var(--ea-field-border);
+    border-radius: 0.5rem;
+    background-color: var(--ea-field);
+    color: var(--ea-text);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+    transition:
+      border-color 150ms,
+      box-shadow 150ms;
+  }
+
+  .ea-input::placeholder {
+    color: var(--ea-muted-soft);
+  }
+
+  .ea-input:hover {
+    border-color: var(--ea-field-border-hover);
+  }
+
+  /* The border alone would be a colour-only change, so a ring marks focus as well. */
+  .ea-input:focus,
+  .ea-input[aria-expanded='true'] {
+    outline: none;
+    border-color: var(--ea-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ea-accent) 28%, transparent);
+  }
+
+  /* A native select as a visitor without JavaScript sees it: our chevron instead of the browser's. */
+  select.ea-input {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2394a3b8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.75 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+  }
+
+  button.ea-input {
+    padding-inline: 0.75rem 0.625rem;
+    cursor: pointer;
+  }
+
+  .ea-popover {
+    border: 1px solid var(--ea-border);
+    border-radius: 0.625rem;
+    background: var(--ea-panel);
+    box-shadow:
+      0 12px 32px rgb(15 23 42 / 18%),
+      0 2px 6px rgb(15 23 42 / 8%);
+  }
+
+  .ea-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-radius: 0.375rem;
+    padding: 0.4375rem 0.625rem;
+    color: var(--ea-text);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+  }
+
+  .ea-option[data-active] {
+    background: color-mix(in srgb, var(--ea-accent) 14%, transparent);
+  }
+
+  .ea-option[aria-selected='true'] {
+    color: var(--ea-accent);
+    font-weight: 500;
+  }
+
+  .ea-option[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }
 

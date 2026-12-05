@@ -83,7 +83,7 @@
               :class="{ 'max-lg:block': open }" class="hidden px-3 pb-3 lg:block">
             <input type="search" name="id" required placeholder="Find trace or request ID…" aria-label="Find trace or request ID"
                    autocomplete="off" spellcheck="false"
-                   class="ea-focus h-9 w-full rounded-md border-slate-300 bg-white font-mono text-xs shadow-xs focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                   class="ea-input h-9 w-full font-mono text-xs">
         </form>
     @endif
 

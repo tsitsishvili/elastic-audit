@@ -117,6 +117,14 @@ class ActivityDashboardTest extends TestCase
                 && $context['error'] === 'Could not connect to elastic.internal:9200/private-index');
     }
 
+    public function test_a_filter_value_outside_the_listed_options_stays_selected(): void
+    {
+        $this->get(route('activity-logs.logs.index', ['action' => 'ghost.action'], false))
+            ->assertOk()
+            ->assertSeeInOrder(['x-data="eaSelect(true)"', '<select x-ref="native" name="action"'], false)
+            ->assertSee('<option value="ghost.action" selected>ghost.action</option>', false);
+    }
+
     public function test_dashboard_blocked_when_auth_fails(): void
     {
         Dashboard::auth(fn () => false);

@@ -41,7 +41,10 @@ logs and activity logs are independent subsystems with separate configuration, q
   raw exception, headers, payloads, changes, or arbitrary metadata.
 - Review redaction before capturing new headers, fields, or metadata. Treat every `redaction.allow` entry as a security
   exception because allowed values are stored in clear text.
-- Undecodable bodies default to headers plus a raw-body hash. `HTTP_LOGS_UNDECODABLE_BODY_MODE=preview` stores them in
+- Payment provider bodies are stored only with `HTTP_LOGS_PAYMENT_BODY_MODE=preview`. Queued jobs are encrypted, so
+  dispatching processes and workers must share `APP_KEY`. `ActivityLoggable` masks `$hidden` and encrypted-cast
+  attributes unless they are listed in `$activityLogOnly`.
+- Undecodable bodies default to headers plus a keyed raw-body hash. `HTTP_LOGS_UNDECODABLE_BODY_MODE=preview` stores them in
   clear text and needs explicit security review. Bodies over the 1 MB default capture cap are headers-only.
 - Successful incoming callbacks are queued in terminable middleware after the response is sent. Activity jobs dispatch
   after database commit, so rolled-back changes intentionally produce no activity document.

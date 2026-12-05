@@ -26,6 +26,65 @@ class ElasticAuditOperationsCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_health_command_warns_when_credentials_use_plain_http(): void
+    {
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+        config([
+            'log_elasticsearch.hosts'               => [['host' => 'es.internal', 'port' => 9200, 'scheme' => 'http']],
+            'log_elasticsearch.basicAuthentication' => ['username' => 'logger', 'password' => 'x'],
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('plain HTTP')
+            ->assertSuccessful();
+    }
+
+    public function test_health_command_warns_when_an_api_key_uses_plain_http(): void
+    {
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+        config([
+            'log_elasticsearch.hosts'   => [['host' => 'es.internal', 'port' => 9200, 'scheme' => 'http']],
+            'log_elasticsearch.api_key' => 'key-123',
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('plain HTTP')
+            ->assertSuccessful();
+    }
+
+    public function test_health_command_treats_hosts_without_a_scheme_as_https(): void
+    {
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+        config([
+            'log_elasticsearch.hosts'               => [['host' => 'es.internal', 'port' => 9200]],
+            'log_elasticsearch.basicAuthentication' => ['username' => 'logger', 'password' => 'x'],
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->doesntExpectOutputToContain('plain HTTP')
+            ->assertSuccessful();
+    }
+
+    public function test_health_command_does_not_warn_about_plain_http_without_credentials(): void
+    {
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+        config(['log_elasticsearch.hosts' => [['host' => 'localhost', 'port' => 9200, 'scheme' => 'http']]]);
+
+        $this->artisan('elastic-audit:health')
+            ->doesntExpectOutputToContain('plain HTTP')
+            ->assertSuccessful();
+    }
+
+    public function test_health_command_fails_when_ca_bundle_is_unreadable(): void
+    {
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+        config(['log_elasticsearch.ssl.ca_bundle' => '/nonexistent/ca.pem']);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('ssl.ca_bundle')
+            ->assertFailed();
+    }
+
     public function test_health_command_notes_when_the_write_alias_still_lists_previous_indexes(): void
     {
         config(['http_logs.enabled' => false, 'activity_logs.enabled' => true]);

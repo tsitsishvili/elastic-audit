@@ -40,6 +40,14 @@ class SensitiveDataRedactor
         'passcode',
         'credential',
         'apikey',
+        'authentication',
+        'session',
+    ];
+
+    /** Exact (normalized) header names too short to word-match: 'sign' would catch 'x-sign-up-source'. */
+    private const REDACTED_HEADER_KEYS = [
+        'sign',
+        'x_sign',
     ];
 
     /**
@@ -104,27 +112,74 @@ class SensitiveDataRedactor
     ];
 
     /**
-     * 'token' is redacted only as the final word, so the secret-bearing
-     * 'access_token'/'csrf_token' are redacted while the non-secret OAuth
-     * metadata 'token_type'/'token_expires_in' stay visible.
+     * Redacted only as the final word: 'access_token'/'csrf_token' and
+     * 'new_pin'/'payment_pin' are redacted, while the non-secret 'token_type'
+     * and pinned-listing fields such as 'pin_until'/'pin_type' stay visible.
      */
     private const REDACTED_BODY_TRAILING_WORDS = [
         'token',
+        'pin',
     ];
 
     /**
-     * Exact (normalized) body keys for short or ambiguous names that must not
-     * be word-matched — 'pin' must not catch 'shipping', 'key' must not catch
-     * 'monkey'/'keyword'. Compared after normalization so camelCase and
-     * hyphenated variants ('cardNumber', 'card-number') match too.
+     * Personal-data and card-data words and phrases matched as whole words in
+     * any position, so 'customer_email', 'cvv2', 'credit_card_number' and
+     * 'otp_code' are redacted while 'company_name', 'phonetic' and 'japan' are
+     * not. Card data under a generic parent (payment_method[number]) is not
+     * covered: the inner 'number' key alone carries no signal. A whole 'card'
+     * object is caught by the exact keys below.
+     */
+    private const REDACTED_BODY_PII_WORDS = [
+        'email',
+        'phone',
+        'msisdn',
+        'iban',
+        'pan',
+        'cvv',
+        'cvc',
+        'otp',
+        'card_number',
+        'card_no',
+        'card_num',
+        'cc_number',
+        'credit_card',
+        'security_code',
+        'card_code',
+        'sms_code',
+        'verification_code',
+        'personal_number',
+        'personal_no',
+        'personal_id',
+        'national_id',
+        'passport_number',
+        'passport_no',
+        'pin_code',
+        'pin_number',
+        'pin_block',
+        'pin_hash',
+        'cardholder',
+        'card_holder',
+        'cardnumber',
+        'creditcard',
+        'card_expiry',
+        'telephone',
+        'mobile_no',
+        'mobile_number',
+    ];
+
+    /**
+     * Exact (normalized) body keys for names too ambiguous to match as a word:
+     * 'key' would catch 'key_id', 'card' would catch 'card_brand', 'hash' would
+     * catch 'hash_algorithm'. Compared after normalization so camelCase and
+     * hyphenated variants ('apiKey', 'api-key') match too. The phrases repeated
+     * from the words above are kept for their spelling without separators
+     * ('phonenumber', 'nationalid'), which only exact matching covers.
      */
     private const REDACTED_BODY_KEYS = [
         'username',
         'user_name',
         'login',
         'pwd',
-        'pin',
-        'otp',
 
         'api_key',
         'apikey',
@@ -132,12 +187,11 @@ class SensitiveDataRedactor
         'public_key',
         'key',
 
+        // A whole card object (Stripe-style, or the form field card[number]),
+        // whose inner keys such as 'number' carry no signal on their own.
+        'card',
         'card_number',
-        'pan',
-        'cvv',
-        'cvc',
         'card_holder',
-        'cardholder',
         'bin',
         'expiry',
         'expiry_date',
@@ -151,16 +205,13 @@ class SensitiveDataRedactor
         'passport_number',
         'tax_id',
 
-        'phone',
         'phone_number',
         'mobile',
         'mobile_number',
 
-        'email',
         'recipient',
 
         'account_number',
-        'iban',
         'bank_account',
 
         'birth_date',
@@ -168,6 +219,11 @@ class SensitiveDataRedactor
 
         'session_id',
         'cookie',
+
+        // Payment-gateway request signatures.
+        'hash',
+        'checksum',
+        'sign',
     ];
 
     /** @var string[] */
@@ -196,6 +252,7 @@ class SensitiveDataRedactor
         RedactionRules $body = new RedactionRules,
         private readonly string $undecodableBodyMode = self::UNDECODABLE_MODE_METADATA,
         private readonly int $captureMaxBytes = self::DEFAULT_CAPTURE_MAX_BYTES,
+        private readonly ?string $bodyHashKey = null,
     ) {
         $this->headerAllow = array_map($this->normalizeName(...), $headers->allow);
         $this->headerBlock = array_map($this->normalizeName(...), $headers->block);
@@ -207,7 +264,7 @@ class SensitiveDataRedactor
             $this->wordPattern(self::REDACTED_HEADER_TRAILING_WORDS, '$'),
         ];
         $this->bodyPatterns = [
-            $this->wordPattern([...self::REDACTED_BODY_WORDS, ...$this->bodyBlock], '(?:_|$)'),
+            $this->wordPattern([...self::REDACTED_BODY_WORDS, ...self::REDACTED_BODY_PII_WORDS, ...$this->bodyBlock], '(?:_|$)'),
             $this->wordPattern(self::REDACTED_BODY_TRAILING_WORDS, '$'),
         ];
         $this->bodyKeys = array_unique([...self::REDACTED_BODY_KEYS, ...str_replace('_', '', self::REDACTED_BODY_KEYS)]);
@@ -321,7 +378,7 @@ class SensitiveDataRedactor
                 headers: $redactedHeaders,
                 body: null,
                 bodyPreview: null,
-                bodyHash: 'sha256:'.hash('sha256', $rawBody),
+                bodyHash: $this->rawBodyHash($rawBody),
                 bodyTruncated: false,
             );
         }
@@ -414,12 +471,26 @@ class SensitiveDataRedactor
         return mb_strcut($message, 0, self::ERROR_MESSAGE_MAX_BYTES, 'UTF-8');
     }
 
+    /**
+     * Keyed, because a plain hash of a short unredacted body (an OTP, a PIN)
+     * can be brute-forced by anyone who reads the logs. No key, no hash.
+     */
+    private function rawBodyHash(string $rawBody): ?string
+    {
+        if ($this->bodyHashKey === null || $this->bodyHashKey === '') {
+            return null;
+        }
+
+        return 'hmac-sha256:'.hash_hmac('sha256', $rawBody, $this->bodyHashKey);
+    }
+
     private function isSensitiveHeader(string $name): bool
     {
         $normalized = $this->normalizeName($name);
 
         return ! in_array($normalized, $this->headerAllow, true)
-            && ($this->matchesSecretWord($normalized, $this->headerPatterns)
+            && (in_array($normalized, self::REDACTED_HEADER_KEYS, true)
+                || $this->matchesSecretWord($normalized, $this->headerPatterns)
                 || preg_match(self::REDACTED_HEADER_SUFFIX, $normalized) === 1);
     }
 

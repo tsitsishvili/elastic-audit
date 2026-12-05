@@ -5,6 +5,94 @@ For the full list of changes see the [Changelog](CHANGELOG.md).
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 5.3.1
+
+6.0.0 is a major release: it changes defaults and what is stored, so an existing `^5.0` constraint does not pick it
+up. Require it once the items below are handled:
+
+```bash
+composer require tsitsishvili/elastic-audit:^6.0
+```
+
+No mapping changed, so no create-index or rollover run is required.
+
+### High impact: the logs cluster defaults to `https`
+
+`LOG_ELASTICSEARCH_SCHEME` now defaults to `https`, and a host entry without a `scheme` is treated as `https`. An
+application that relied on the old default and reaches its cluster over plain HTTP stops connecting until it sets:
+
+```dotenv
+LOG_ELASTICSEARCH_SCHEME=http
+```
+
+`php artisan elastic-audit:health` notes when a username or API key is sent over plain HTTP.
+
+### High impact: queued jobs are encrypted
+
+`LogHttpRequestJob`, `LogHttpRequestBatchJob`, `LogActivityJob`, `LogActivityBatchJob`, `LogMetricBatchJob` and
+`LogProfileJob` implement `ShouldBeEncrypted`.
+
+- Every process that dispatches these jobs and every worker that runs them must use the same `APP_KEY`. A worker with
+  a different key fails the job with a decryption error.
+- Without an `APP_KEY` a job cannot be queued. The event is dropped and reported through `AuditOperationFailed`; the
+  request or model operation that triggered it is not affected.
+- Jobs queued by 5.x are stored in clear text and still run after the upgrade, and 5.x workers can run jobs queued by
+  the new version, so applications and workers can be deployed in either order.
+
+### High impact: payment bodies are not stored by default
+
+`payment_body_mode` defaults to `metadata`: for providers listed in `payment_provider_values`, only method, URL, status
+and redacted headers are stored. A missing or unknown value is also treated as `metadata`. To keep storing key-redacted
+payment bodies:
+
+```dotenv
+HTTP_LOGS_PAYMENT_BODY_MODE=preview
+```
+
+### Medium impact: more header and body names are redacted
+
+- Personal-data and card-data words match in any position of a key instead of only as the whole key: `email`, `phone`,
+  `telephone`, `msisdn`, `iban`, `pan`, `cvv`, `cvc`, `otp`, `card_number`, `card_no`, `credit_card`, `cardholder`,
+  `card_expiry`, `security_code`, `sms_code`, `verification_code`, `pin_code`, `personal_number`, `national_id`,
+  `passport_number`, `mobile_number` and close variants. `customer_email`, `billingEmail`, `contact_phone` and
+  `credit_card_number` are now redacted. A flag such as `email_verified` or `phone_confirmed` is redacted too.
+- `pin` matches as the final word of a key (`new_pin`, `card_pin`); `pin_until` and `pin_type` stay visible.
+- The whole keys `card`, `hash`, `checksum` and `sign` are redacted. A `card` object is replaced with `[REDACTED]`
+  together with everything inside it, including non-secret fields such as `card.brand`.
+- The headers `Authentication`, `X-Authentication`, `Sign`, `X-Sign` and any header containing the word `session`
+  (`X-Session-Id`) are redacted.
+
+The same key rules apply to activity `changes` and `metadata`. If a dashboard or external query relied on one of these
+values being visible, add the name to `http_logs.redaction.headers.allow`, `http_logs.redaction.body.allow` or
+`activity_logs.redaction.allow`. Documents indexed before the upgrade are not rewritten: values the old rules missed
+remain in clear text in existing documents, so consider pruning those.
+
+### Medium impact: `ActivityLoggable` masks hidden and encrypted attributes
+
+Attributes listed in a model's `$hidden` and attributes with an encrypted cast are recorded as
+`{old: "[REDACTED]", new: "[REDACTED]"}`. The event still shows that the attribute changed. To keep logging one, list
+it in `$activityLogOnly`; an encrypted attribute is then logged as its stored ciphertext, as before.
+
+### Medium impact: `deleted` and `force_deleted` events record the row
+
+`changes` on these events was an empty list. It now holds `{field: {old: <stored value>, new: null}}` for every logged
+attribute, so a deletion shows what was removed. Values are the raw stored ones, and `$activityLogOnly`,
+`$activityLogExcept`, hidden / encrypted masking and key redaction apply. Activity documents for deletions grow by the
+size of the row; exclude large columns with `$activityLogExcept`. Code that reads these events and expects an empty
+`changes` needs updating.
+
+### Medium impact: undecodable bodies store a keyed hash
+
+A body that cannot be key-redacted (XML, plain text, scalar JSON) stores `body_hash` as `hmac-sha256:…`, keyed from
+`APP_KEY`, instead of `sha256:…`. Do not compare hashes across the upgrade or across an `APP_KEY` rotation. No hash is
+stored when `APP_KEY` is empty. Hashes of decoded, redacted bodies are unchanged.
+
+### Low impact: dashboards refuse cross-site framing
+
+Dashboard pages send `X-Frame-Options: SAMEORIGIN`. A dashboard embedded in a page on another origin stops loading
+there. To allow it, add a middleware to `dashboard.middleware` that sets the header itself; a response that already
+carries `X-Frame-Options` keeps its value.
+
 ## Upgrading from 5.3.0
 
 5.3.1 is a patch release, so an existing `^5.0` constraint picks it up with

@@ -122,7 +122,9 @@ ActivityLog::record(
 Use `ActivityLoggable` on an Eloquent model only when automatic `created`, `updated`, `deleted`, `restored`, and
 `force_deleted` events are desired. Configure `$activityLogOnly` or `$activityLogExcept` to avoid noisy or sensitive
 attribute diffs. Override `activityActor()`, `activityEntityId()`, or `activityMetadata()` only when the defaults do not
-represent the application's domain.
+represent the application's domain. `$hidden` and encrypted-cast attributes are recorded as `[REDACTED]`; listing one
+in `$activityLogOnly` opts it back in, so do that only after review. `deleted` and `force_deleted` events record the
+stored row as `old` values.
 
 Activity `actorType` and `entityType` values are strings. If the application uses an enum for them, pass `->value`.
 `actorId` accepts `int|string|null`, including UUIDs, and is indexed as a keyword string. Activity jobs dispatch only
@@ -141,8 +143,9 @@ when the domain needs a more specific origin.
 - Avoid `redaction.allow` unless clear-text storage is an explicit, reviewed requirement. Allow entries override both
   built-in and configured blocking.
 - Register payment provider enum values in `http_logs.payment_provider_values` so payment-specific body handling is
-  applied.
-- Undecodable bodies default to headers plus a raw-body hash. Treat
+  applied. Payment bodies are not stored unless `HTTP_LOGS_PAYMENT_BODY_MODE=preview`.
+- Queued log jobs are encrypted. Dispatching processes and workers must share `APP_KEY`.
+- Undecodable bodies default to headers plus a keyed raw-body hash. Treat
   `HTTP_LOGS_UNDECODABLE_BODY_MODE=preview` like an allow-list exception because it stores the raw body in clear text.
 - Bodies larger than `body_capture_max_bytes` (1 MB by default) are headers-only. URL userinfo/query/fragment data is
   omitted, but payload previews and allowed fields can still contain personal or secret data.

@@ -29,7 +29,8 @@ return [
      * How to store bodies that cannot be key-redacted because they do not
      * decode to a key/value structure (XML/SOAP, plain text, scalar JSON):
      *
-     * metadata = store headers plus a sha256 hash of the raw body (default);
+     * metadata = store headers plus a hash of the raw body, keyed from APP_KEY
+     *            (default; no hash is stored when APP_KEY is empty);
      * preview  = store the raw body untouched. Every value in it — including
      *            any secret — is kept in clear text, so opt in only for
      *            providers whose non-JSON payloads are known to be safe.
@@ -37,10 +38,11 @@ return [
     'undecodable_body_mode' => env('HTTP_LOGS_UNDECODABLE_BODY_MODE', 'metadata'),
 
     /*
-       * preview = store sanitized body;
-       * metadata = drop body, keep only status/host/path
+       * metadata = drop body, keep only status/host/path (default; any value
+       *            other than 'preview' is treated as metadata);
+       * preview = store the key-redacted body.
     */
-    'payment_body_mode' => env('HTTP_LOGS_PAYMENT_BODY_MODE', 'preview'),
+    'payment_body_mode' => env('HTTP_LOGS_PAYMENT_BODY_MODE', 'metadata'),
 
     // Null derives aliases from log_elasticsearch.index_prefix. Set a string
     // only when this subsystem intentionally needs custom aliases.

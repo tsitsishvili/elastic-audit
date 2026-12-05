@@ -71,4 +71,21 @@ class PaymentRedactorTest extends TestCase
         $this->assertSame('[REDACTED]', $payload->body['card_number']);
         $this->assertSame(42, $payload->body['order_id']);
     }
+
+    public function test_payment_bodies_default_to_metadata(): void
+    {
+        $this->assertSame('metadata', config('http_logs.payment_body_mode'));
+    }
+
+    public function test_missing_or_unknown_payment_body_mode_fails_closed_to_metadata(): void
+    {
+        foreach ([null, 'raw'] as $mode) {
+            config(['http_logs.payment_body_mode' => $mode]);
+
+            $payload = $this->redactor->buildPayload([], '{"card_number":"4111111111111111"}', 32768, 4096);
+
+            $this->assertNull($payload->body, 'mode '.var_export($mode, true));
+            $this->assertNull($payload->bodyPreview, 'mode '.var_export($mode, true));
+        }
+    }
 }

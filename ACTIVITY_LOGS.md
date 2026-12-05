@@ -291,15 +291,23 @@ class Order extends Model
 |----------------|--------------------------|--------------------------------------------------------------|
 | `created`      | `{entity}.created`       | `{field: {old: null, new: value}}` for all logged attributes |
 | `updated`      | `{entity}.updated`       | `{field: {old, new}}` for dirty fields only                  |
-| `deleted`      | `{entity}.deleted`       | `{}` (the entity itself is the event)                        |
+| `deleted`      | `{entity}.deleted`       | `{field: {old: value, new: null}}` for the stored row        |
 | `restored`     | `{entity}.restored`      | `{}` (SoftDeletes models only)                               |
-| `forceDeleted` | `{entity}.force_deleted` | `{}` (SoftDeletes models only)                               |
+| `forceDeleted` | `{entity}.force_deleted` | `{field: {old: value, new: null}}` (SoftDeletes models only) |
 
 `$activityLogOnly` is applied first (whitelist), then `$activityLogExcept` (blacklist). The entity id defaults to
 `(string) $model->getKey()` and can be overridden via `activityEntityId()`. `activityMetadata()` defaults to `[]` and
 lands in the `metadata` map (stored but not indexed — see below), mirroring the `metadata:` argument of a manual
 `ActivityLog::record()` call. Hook failures and malformed custom actor values are isolated so audit capture can never
 prevent model persistence. A force delete emits only `{entity}.force_deleted`, not an additional deleted event.
+
+`old` values are the raw stored ones (`getRawOriginal()`): no casts or accessors run, so a boolean cast shows the
+stored `1`, a JSON cast shows the stored string, and a deletion leaves out edits that were never saved.
+
+Attributes listed in the model's `$hidden` and attributes with an encrypted cast (`encrypted`, `encrypted:array`,
+`AsEncryptedArrayObject`, `AsEncryptedCollection`, …) are recorded as `{old: "[REDACTED]", new: "[REDACTED]"}`: the
+event shows that they changed, never their value. Listing such an attribute in `$activityLogOnly` opts it in; an
+encrypted attribute is then logged as its stored ciphertext. Key-name redaction still applies afterwards.
 
 ### Actor Resolution
 

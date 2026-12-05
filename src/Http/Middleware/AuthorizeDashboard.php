@@ -15,6 +15,13 @@ class AuthorizeDashboard
     {
         abort_unless(Dashboard::check($request), 403);
 
-        return $next($request);
+        $response = $next($request);
+
+        // Framing only, not a Content-Security-Policy: a package CSP would make host CSP middleware skip these pages.
+        if (! $response->headers->has('X-Frame-Options')) {
+            $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
+        }
+
+        return $response;
     }
 }

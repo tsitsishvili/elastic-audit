@@ -7,13 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-05
+
+These changes close gaps in what the package stores and how it connects. Several defaults change, so this is a major
+release; read the [Upgrade Guide](UPGRADE.md#upgrading-from-531) before deploying. Mappings are unchanged.
+
+### Breaking
+
+- Payment-provider bodies are no longer stored by default: `payment_body_mode` defaults to `metadata`, and a missing or
+  unknown value is treated as `metadata`. Set `HTTP_LOGS_PAYMENT_BODY_MODE=preview` to keep storing key-redacted
+  payment bodies.
+- The logs cluster defaults to `https`: `LOG_ELASTICSEARCH_SCHEME` defaults to `https`, and a host without a `scheme`
+  is treated as `https`. Clusters served over plain HTTP must set `LOG_ELASTICSEARCH_SCHEME=http`.
+- The six queued jobs implement `ShouldBeEncrypted`. Processes that dispatch them and workers that run them must share
+  `APP_KEY`; without an `APP_KEY` a job cannot be queued and the event is dropped and reported through
+  `AuditOperationFailed`. Jobs queued by 5.x still run.
+- Redaction covers more names (see Security), so values 5.x stored now read `[REDACTED]` in HTTP bodies and headers
+  and in activity `changes` and `metadata`. Restore a field with `http_logs.redaction.*.allow` or
+  `activity_logs.redaction.allow`.
+- `ActivityLoggable` records `$hidden` and encrypted-cast attributes as `[REDACTED]` unless they are listed in
+  `$activityLogOnly`.
+- `ActivityLoggable` records the deleted row on `deleted` and `force_deleted` events: `changes` holds
+  `{field: {old: <stored value>, new: null}}` for every logged attribute instead of an empty list. Values are the raw
+  stored ones (`getRawOriginal()`), and `$activityLogOnly`, `$activityLogExcept`, `$hidden` / encrypted-cast masking
+  and key redaction apply. `restored` events are unchanged.
+- Undecodable bodies (XML, plain text, scalar JSON) store `body_hash` as `hmac-sha256:…` keyed from `APP_KEY` instead
+  of `sha256:…`. Old and new hashes do not match, and no hash is stored when `APP_KEY` is empty.
+- Dashboard pages send `X-Frame-Options: SAMEORIGIN`, so a dashboard framed by another origin stops loading there. A
+  response that already carries the header keeps its value, and the package sets no `Content-Security-Policy`.
+
+### Security
+
+- Personal-data and card-data keys are matched as whole words in any position instead of as exact names, so variants
+  such as `customer_email`, `billingEmail`, `contact_phone`, `telephone`, `msisdn`, `card_no`, `credit_card_number`,
+  `cardholder_name`, `card_expiry`, `pin_code`, `security_code`, `otp_code`, `sms_code`, `verification_code`,
+  `personal_number`, `passport_no` and `mobile_no` are redacted.
+- `pin` is redacted as the final word of a key, so `new_pin`, `card_pin` and `payment_pin` are covered while
+  `pin_until` and `pin_type` stay visible.
+- Whole `card` objects are redacted, including the form field `card[number]`, which decodes to `card` → `number`, as
+  are the payment-gateway signature keys `hash`, `checksum` and `sign`.
+- The headers `Authentication`, `X-Authentication`, `Sign`, `X-Sign` and any header containing the word `session` are
+  redacted.
+- `ActivityLoggable` no longer stores the values of `$hidden` attributes or of encrypted-cast attributes (`encrypted`,
+  `encrypted:array`, …, `AsEncryptedArrayObject`, `AsEncryptedCollection`); the event still shows that they changed.
+  5.x stored a hidden attribute's value whenever its name was not a redacted one, and stored encrypted attributes as
+  ciphertext. An opted-in encrypted attribute is still logged as its stored ciphertext.
+- Undecodable bodies are hashed with a key derived from `APP_KEY`, so a log reader cannot brute-force a short body such
+  as an OTP from its hash.
+- Queued job payloads, which hold redacted request and response data, are encrypted in the queue store and in
+  `failed_jobs`.
+
+### Added
+
+- `elastic-audit:health` notes when credentials or an API key are configured over plain `http`, and fails when
+  `ssl.ca_bundle` is set but not readable. Both are checked before the cluster is pinged.
+- Dashboard selects are a styled list instead of the browser's own control, in light and dark mode. Filters whose
+  values come from the data (provider, event type, application, execution type, action, actor type, transaction type
+  and service) have a search box above the options. The list works from the keyboard (arrows, Home, End, Enter,
+  Escape, and typing to jump to an option), opens upward when there is no room below, and is not cut off by a table
+  card. Without JavaScript the native select stays in use.
+
+### Changed
+
+- Text fields, date fields and selects on every dashboard share one look: the same border, corner radius, hover state
+  and focus ring. Applications that published the views with `--tag=elastic-audit-views` keep their copies;
+  republish to pick this up.
+
 ### Fixed
 
-- The dashboard stylesheet is built only from the classes in `resources/views`. Tailwind scanned the whole package
-  before, so a word such as `lowercase` in a PHP comment or a Markdown file added a rule to the built CSS and failed
-  the asset build check. Twelve utilities that no view uses are gone from the stylesheet: `absolute`, `blur`,
-  `collapse`, `container`, `contents`, `inline`, `invisible`, `isolate`, `resize`, `rounded`, `transform` and
-  `visible`. Published views that are customised to use one of them need their own CSS for it.
+- A filter value that is not among the listed options, such as one set from a link, stays selected in its dropdown on
+  the HTTP and activity log lists. The dropdown showed "All" while the filter was applied.
 
 ## [5.3.1] - 2026-11-27
 
@@ -23,6 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `csrfmiddlewaretoken`, `userpasswordhash`, `cardnumber`. 5.3.0 split such names on their capitals, but Symfony
   lowercases incoming header names first, so an `X-CSRFToken` value was still stored in clear text. See the
   [Upgrade Guide](UPGRADE.md#upgrading-from-530) for the rules and how to keep a name visible.
+
+### Fixed
+
+- The dashboard stylesheet is built only from the classes in `resources/views`. Tailwind scanned the whole package
+  before, so a word such as `lowercase` in a PHP comment or a Markdown file added a rule to the built CSS and failed
+  the asset build check. Twelve utilities that no view uses are gone from the stylesheet: `absolute`, `blur`,
+  `collapse`, `container`, `contents`, `inline`, `invisible`, `isolate`, `resize`, `rounded`, `transform` and
+  `visible`. Published views that are customised to use one of them need their own CSS for it.
 
 ## [5.3.0] - 2026-11-27
 
@@ -533,7 +604,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.1...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.0.0...HEAD
+[6.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.1...v6.0.0
 [5.3.1]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.0...v5.3.1
 [5.3.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.2.0...v5.3.0
 [5.2.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.1.1...v5.2.0

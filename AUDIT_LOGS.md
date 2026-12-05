@@ -41,10 +41,10 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Quick Start
 
-1. Install the stable v5 release from Packagist:
+1. Install the stable v6 release from Packagist:
 
     ```bash
-    composer require tsitsishvili/elastic-audit:^5.0
+    composer require tsitsishvili/elastic-audit:^6.0
     ```
 
 2. Publish the config files and enum stubs:
@@ -79,10 +79,10 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Installation
 
-Install the stable v5 release from Packagist:
+Install the stable v6 release from Packagist:
 
 ```bash
-composer require tsitsishvili/elastic-audit:^5.0
+composer require tsitsishvili/elastic-audit:^6.0
 ```
 
 Laravel auto-discovers the package service provider.
@@ -131,7 +131,7 @@ HTTP_LOGS_BODY_PREVIEW_BYTES=4096
 HTTP_LOGS_BODY_MAX_BYTES=32768
 HTTP_LOGS_BODY_CAPTURE_MAX_BYTES=1048576
 HTTP_LOGS_UNDECODABLE_BODY_MODE=metadata
-HTTP_LOGS_PAYMENT_BODY_MODE=preview
+HTTP_LOGS_PAYMENT_BODY_MODE=metadata
 
 HTTP_LOGS_DASHBOARD_ENABLED=true
 ELASTIC_AUDIT_DASHBOARD_PREFIX=logger
@@ -146,7 +146,7 @@ LOG_ELASTICSEARCH_LIFECYCLE_DELETE_AFTER=360d
 
 LOG_ELASTICSEARCH_HOST=localhost
 LOG_ELASTICSEARCH_PORT=9200
-LOG_ELASTICSEARCH_SCHEME=http
+LOG_ELASTICSEARCH_SCHEME=https
 LOG_ELASTICSEARCH_USERNAME=
 LOG_ELASTICSEARCH_PASSWORD=
 LOG_ELASTICSEARCH_INDEX_PREFIX=my_app
@@ -218,8 +218,8 @@ does not add a separate source configuration file.
 | `body_preview_bytes`        | `4096`                     | Maximum number of sanitized body bytes stored as preview.                                                                                                                               |
 | `body_max_bytes`            | `32768`                    | Maximum bytes retained after decoding and redaction.                                                                                                                                    |
 | `body_capture_max_bytes`    | `1048576`                  | Bodies larger than this are captured headers-only, without decoding or hashing them in memory.                                                                                          |
-| `undecodable_body_mode`     | `metadata`                 | XML, plain text, and other non-key/value bodies: `metadata` keeps headers plus a raw-body hash; `preview` stores the raw body in clear text.                                           |
-| `payment_body_mode`         | `preview`                  | Controls payment provider body handling.                                                                                                                                                |
+| `undecodable_body_mode`     | `metadata`                 | XML, plain text, and other non-key/value bodies: `metadata` keeps headers plus a keyed raw-body hash; `preview` stores the raw body in clear text.                                           |
+| `payment_body_mode`         | `metadata`                 | Payment provider bodies: `metadata` stores none; `preview` stores the key-redacted body. Any other value is treated as `metadata`.                                                                                                                                                |
 | `index_alias`               | `null`                     | Elasticsearch read alias; `null` derives `{prefix}_http_logs`.                                                                                                                          |
 | `index_alias_write`         | `null`                     | Elasticsearch write alias; `null` derives `{prefix}_http_logs_write`.                                                                                                                   |
 | `enums.provider`            | `null`                     | Backed enum class implementing `ProviderContract`.                                                                                                                                      |
@@ -243,7 +243,7 @@ does not add a separate source configuration file.
 |-------------------------------------|---------------------------------|----------------------------------------------------------------------------------------------------------------------------|
 | `hosts.0.host`                      | `localhost`                     | Elasticsearch host used for log indexing.                                                                                  |
 | `hosts.0.port`                      | `9200`                          | Elasticsearch port.                                                                                                        |
-| `hosts.0.scheme`                    | `http`                          | Elasticsearch scheme, usually `http` or `https`.                                                                           |
+| `hosts.0.scheme`                    | `https`                         | Elasticsearch scheme. A host without one is treated as `https`.                                                                           |
 | `basicAuthentication.username`      | empty string                    | Optional Elasticsearch basic auth username.                                                                                |
 | `basicAuthentication.password`      | empty string                    | Optional Elasticsearch basic auth password.                                                                                |
 | `index_prefix`                      | slugged `APP_NAME`              | Prefix used when creating physical indexes and aliases; falls back to `app_logs` when the slug is empty.                    |
@@ -670,6 +670,11 @@ try {
 
 Logs are dispatched through `LogHttpRequestJob`.
 
+Every job the package queues is encrypted (`ShouldBeEncrypted`), because its payload waits in the queue store, and in
+`failed_jobs` when Elasticsearch is down. The process that dispatches a job and the worker that runs it must share
+`APP_KEY`. Without an `APP_KEY` a job cannot be queued: the event is dropped and reported through
+`AuditOperationFailed`.
+
 Run a worker for the configured queue:
 
 ```bash
@@ -790,6 +795,9 @@ a `403`.
 Set `enabled` to `false` to omit the routes completely. The package always appends its own authorization middleware
 after the configured `middleware` stack.
 
+Dashboard pages send `X-Frame-Options: SAMEORIGIN` unless the response already carries that header, so another site
+cannot frame them. The package sets no `Content-Security-Policy`; a host CSP middleware keeps applying its own.
+
 ### Customizing the views
 
 To override the bundled Blade templates, publish them and edit the copies in your application:
@@ -848,9 +856,24 @@ Sensitive header names and body keys are matched as **whole words**, not raw sub
 larger word (e.g. `key` does not match `monkey` or `keyword`).
 
 Most secret words (`password`, `secret`, `signature`, `hmac`, `authorization`, `credential`, …) match in any position,
-so compound keys like `password_confirmation` and `webhook_secret` are redacted. The positional words `token` and `key`
-match only as the **final** word, so `access_token` / `x-api-key` are redacted while the non-secret `token_type` and
-`token_expires_in` are kept.
+so compound keys like `password_confirmation` and `webhook_secret` are redacted. The positional words `token`, `key`
+and `pin` match only as the **final** word, so `access_token` / `x-api-key` / `new_pin` are redacted while the
+non-secret `token_type`, `token_expires_in` and `pin_until` are kept.
+
+Personal-data and card-data words also match in any position: `email`, `phone`, `telephone`, `msisdn`, `iban`, `pan`,
+`cvv`, `cvc`, `otp`, `card_number`, `card_no`, `credit_card`, `cardholder`, `card_expiry`, `security_code`,
+`sms_code`, `verification_code`, `pin_code`, `personal_number`, `national_id`, `passport_number`, `mobile_number` and
+their close variants. So `customer_email`, `billingEmail`, `contact_phone`, `credit_card_number` and `otp_code` are
+redacted, while `company_name`, `phonetic`, `japan`, `status_code` and `error_code` are kept.
+
+A few names are too ambiguous to match as a word and are redacted only as the **whole** key: `key`, `card`, `hash`,
+`checksum`, `sign`, `bin`, `mobile`, `login`, `username` and the like. A whole `card` object is redacted with
+everything inside it, including the form field `card[number]`, whose inner key carries no signal on its own;
+`card_brand`, `hash_algorithm` and `sign_up_source` are kept. Card data under a generic parent such as
+`payment_method[number]` is not covered: add the parent to `redaction.body.block`.
+
+In headers, `authorization`, `authentication`, `auth`, `cookie`, `session`, `signature`, `hmac`, `secret`, `password`,
+`passcode`, `credential` and `apikey` match in any position, and `Sign` / `X-Sign` are redacted as whole names.
 
 Names written without separators have no word boundary to match on, and incoming header names always arrive
 lowercased (`X-CSRFToken` becomes `x-csrftoken`), so a few rules match without one:
@@ -896,15 +919,18 @@ HTTP_LOGS_BODY_PREVIEW_BYTES=4096
 HTTP_LOGS_BODY_MAX_BYTES=32768
 HTTP_LOGS_BODY_CAPTURE_MAX_BYTES=1048576
 HTTP_LOGS_UNDECODABLE_BODY_MODE=metadata
-HTTP_LOGS_PAYMENT_BODY_MODE=preview
+HTTP_LOGS_PAYMENT_BODY_MODE=metadata
 ```
 
 Bodies that cannot be decoded to a JSON or form key/value structure cannot be safely redacted by field name. The
-default `metadata` mode stores only their redacted headers and a `sha256:` hash of the raw body. `preview` restores
+default `metadata` mode stores only their redacted headers and an `hmac-sha256:` hash of the raw body. The hash is
+keyed from `APP_KEY`, so a log reader cannot brute-force a short body such as an OTP from it; no hash is stored when
+`APP_KEY` is empty, and rotating `APP_KEY` changes the hashes. `preview` restores
 clear-text storage for XML, plain text, scalar JSON, and similar payloads; use it only for providers whose bodies are
 known to contain no secrets. Bodies above the capture cap are headers-only, with no preview or hash.
 
-For payment providers, add the provider enum value to `payment_provider_values`.
+For payment providers, add the provider enum value to `payment_provider_values`. Their bodies are not stored unless
+`HTTP_LOGS_PAYMENT_BODY_MODE=preview`, which stores the key-redacted body.
 
 > Activity logging applies the same redaction to its `changes` and `metadata` maps — see
 > [Activity Logs](ACTIVITY_LOGS.md).
@@ -976,7 +1002,7 @@ Verify the logs cluster settings:
 ```dotenv
 LOG_ELASTICSEARCH_HOST=localhost
 LOG_ELASTICSEARCH_PORT=9200
-LOG_ELASTICSEARCH_SCHEME=http
+LOG_ELASTICSEARCH_SCHEME=https
 LOG_ELASTICSEARCH_USERNAME=
 LOG_ELASTICSEARCH_PASSWORD=
 ```
@@ -1024,7 +1050,7 @@ Add payment provider enum values to `payment_provider_values`:
 Then review:
 
 ```dotenv
-HTTP_LOGS_PAYMENT_BODY_MODE=preview
+HTTP_LOGS_PAYMENT_BODY_MODE=metadata
 HTTP_LOGS_BODY_PREVIEW_BYTES=4096
 HTTP_LOGS_BODY_MAX_BYTES=32768
 ```

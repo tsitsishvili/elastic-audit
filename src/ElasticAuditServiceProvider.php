@@ -92,7 +92,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
             $config = $app['config']['log_elasticsearch'];
 
             $hosts = array_map(function (array $host): string {
-                $scheme  = $host['scheme'] ?? 'http';
+                $scheme  = $host['scheme'] ?? 'https';
                 $address = $host['host'] ?? 'localhost';
                 $port    = $host['port'] ?? 9200;
 
@@ -140,6 +140,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
             body: $this->redactionRules('http_logs.redaction.body'),
             undecodableBodyMode: $this->undecodableBodyMode(),
             captureMaxBytes: $this->captureMaxBytes(),
+            bodyHashKey: $this->bodyHashKey(),
         ));
 
         $this->app->singleton(PaymentRedactor::class, fn (): PaymentRedactor => new PaymentRedactor(
@@ -147,6 +148,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
             body: $this->redactionRules('http_logs.redaction.body'),
             undecodableBodyMode: $this->undecodableBodyMode(),
             captureMaxBytes: $this->captureMaxBytes(),
+            bodyHashKey: $this->bodyHashKey(),
         ));
 
         $this->app->singleton(AuditFailureReporter::class, fn (Application $app): AuditFailureReporter => new AuditFailureReporter(
@@ -345,6 +347,17 @@ class ElasticAuditServiceProvider extends ServiceProvider
             'http_logs.body_capture_max_bytes',
             SensitiveDataRedactor::DEFAULT_CAPTURE_MAX_BYTES,
         );
+    }
+
+    /**
+     * HMAC key for raw-body hashes, derived from APP_KEY so the application
+     * key itself is never used for anything but encryption.
+     */
+    private function bodyHashKey(): ?string
+    {
+        $appKey = (string) config('app.key');
+
+        return $appKey === '' ? null : hash_hmac('sha256', 'elastic-audit.body-hash', $appKey);
     }
 
     private function configureIndexNames(): void
