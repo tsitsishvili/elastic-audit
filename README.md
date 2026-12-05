@@ -122,8 +122,8 @@ The installer shows a checklist of features (activity logs, HTTP logs, metrics, 
 already on. Skip it with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a non-interactive run
 needs one of them. It publishes the config files and enum stubs, writes `.env` and `.env.example`, and, unless you pass
 `--no-elasticsearch`, creates the lifecycle policy and the missing indexes. It never overwrites an existing config file
-and never rolls an existing index over. Running it again adds features, and unticking one switches it off (config, indexes
-and data are kept). It ends with what is left to do: the queue worker, dashboard and MCP authorisation.
+and never rolls an existing index over. Running it again adds features, and unticking one switches it off (config,
+indexes and data are kept). It ends with what is left to do: the queue worker, dashboard and MCP authorisation.
 
 ### Manual setup
 
