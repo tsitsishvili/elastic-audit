@@ -1,0 +1,197 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Log;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use RuntimeException;
+use Throwable;
+use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
+use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
+use Tsitsishvili\ElasticAudit\Dashboard\MetricsDashboardQuery;
+use Tsitsishvili\ElasticAudit\Dashboard\TraceLookup;
+use Tsitsishvili\ElasticAudit\Dashboard\TraceTimeline;
+use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
+
+#[IsReadOnly]
+final class ExplainTraceTool extends AuditTool
+{
+    private const AUDIT_ROWS_PER_SOURCE = 50;
+
+    private const MAX_SPANS = 200;
+
+    protected string $name = 'explain_trace';
+
+    protected string $description = 'Show everything that happened in one request: its activity entries, outgoing HTTP calls and timed spans, in order. Accepts a trace ID, a traceparent header or a request ID.';
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'id' => $schema->string()->description('A 32-character trace ID, a traceparent header value, or a request ID.')->required(),
+        ];
+    }
+
+    protected function sources(): array
+    {
+        return [DashboardAccess::ACTIVITY, DashboardAccess::HTTP, DashboardAccess::METRICS];
+    }
+
+    protected function rules(): array
+    {
+        return ['id' => 'required|string|min:1|max:200'];
+    }
+
+    protected function answer(array $arguments, array $allowed): array
+    {
+        $id     = trim($arguments['id']);
+        $audit  = array_values(array_intersect([DashboardAccess::HTTP, DashboardAccess::ACTIVITY], $allowed));
+        $hidden = $this->hiddenSources($allowed);
+
+        $traceId = TraceLookup::traceId($id);
+
+        if ($traceId === null) {
+            $lookup = app(TraceLookup::class)->matches($id, $audit);
+            $found  = array_values(array_filter($lookup['matches'], fn (array $match): bool => ! $this->isMcpRecord($match)));
+
+            if (($traceId = TraceLookup::firstTraceId($found)) === null) {
+                return [
+                    'result' => [
+                        'found'    => $found !== [],
+                        'trace_id' => null,
+                        'matches'  => array_map(fn (array $match): array => [
+                            'source' => $match['source'],
+                            'doc'    => $match['source'] === DashboardAccess::ACTIVITY
+                                ? DocumentShaper::activity($match['doc'])
+                                : DocumentShaper::httpSummary($match['doc']),
+                        ], $found),
+                        'incomplete' => $lookup['failed'],
+                        'hidden'     => $hidden,
+                    ],
+                    'count'  => count($found),
+                    'hidden' => $hidden,
+                ];
+            }
+        }
+
+        return $this->trace($traceId, $allowed, $audit, $hidden);
+    }
+
+    /**
+     * @param  list<string>  $allowed
+     * @param  list<string>  $audit  allowed audit sources
+     * @param  list<string>  $hidden
+     */
+    private function trace(string $traceId, array $allowed, array $audit, array $hidden): array
+    {
+        $failed    = [];
+        $truncated = [];
+        $metrics   = [];
+        $docs      = [DashboardAccess::HTTP => [], DashboardAccess::ACTIVITY => []];
+
+        $attempt = function (string $source, callable $read) use (&$failed): ?array {
+            try {
+                return $read();
+            } catch (Throwable $exception) {
+                Log::error('Elastic Audit MCP trace query failed', ['source' => $source, 'error' => $exception->getMessage()]);
+                $failed[] = $source;
+
+                return null;
+            }
+        };
+
+        if (in_array(DashboardAccess::METRICS, $allowed, true)
+            && ($result = $attempt(DashboardAccess::METRICS, fn () => app(MetricsDashboardQuery::class)->trace($traceId))) !== null) {
+            $metrics = $result['hits'];
+
+            if ($result['total'] > count($metrics)) {
+                $truncated[DashboardAccess::METRICS] = $result['total'];
+            }
+        }
+
+        foreach ($audit as $source) {
+            $filters = ['trace_id' => $traceId];
+            $query   = $source === DashboardAccess::ACTIVITY ? app(ActivityDashboardQuery::class) : app(HttpLogDashboardQuery::class);
+
+            if ($source === DashboardAccess::ACTIVITY) {
+                $filters['exclude_action_prefix'] = self::EXCLUDED_ACTION_PREFIX;
+            }
+
+            if (($result = $attempt($source, fn () => $query->search($filters, 1, self::AUDIT_ROWS_PER_SOURCE, '@timestamp', 'asc'))) === null) {
+                continue;
+            }
+
+            $docs[$source] = $result['hits'];
+
+            if ($result['total'] > count($result['hits'])) {
+                $truncated[$source] = $result['total'];
+            }
+        }
+
+        $queried = count($audit) + (in_array(DashboardAccess::METRICS, $allowed, true) ? 1 : 0);
+
+        // Nothing could be read at all: that is an outage, not an empty trace.
+        if ($queried > 0 && count($failed) === $queried) {
+            throw new RuntimeException('Every trace source failed.');
+        }
+
+        $timeline = TraceTimeline::build($metrics, $docs[DashboardAccess::HTTP], $docs[DashboardAccess::ACTIVITY]);
+        $budget   = self::MAX_SPANS;
+        $rows     = [];
+
+        foreach ($timeline['rows'] as $row) {
+            if ($row['kind'] === 'activity' || $row['kind'] === 'http') {
+                $shaped = $row['kind'] === 'activity' ? DocumentShaper::activity($row['doc']) : DocumentShaper::httpSummary($row['doc']);
+                $rows[] = ['kind' => $row['kind'], 'offset_ms' => $row['offset_ms']] + $shaped;
+
+                continue;
+            }
+
+            if ($budget > 0) {
+                $rows[] = $this->span($row, $budget);
+            }
+        }
+
+        return [
+            'result' => [
+                'found'     => true,
+                'trace_id'  => $traceId,
+                'rows'      => $rows,
+                'truncated' => $truncated,
+                'hidden'    => $hidden,
+                'failed'    => $failed,
+            ],
+            'count'  => count($rows),
+            'hidden' => $hidden,
+        ];
+    }
+
+    /** A metrics row shaped as a span; children beyond the shared budget are dropped. */
+    private function span(array $row, int &$budget): array
+    {
+        $budget--;
+        $children        = $row['children'] ?? [];
+        $row['children'] = [];
+        $shaped          = DocumentShaper::span($row);
+
+        foreach ($children as $child) {
+            if ($budget <= 0) {
+                break;
+            }
+
+            $shaped['children'][] = $this->span($child, $budget);
+        }
+
+        return $shaped;
+    }
+
+    /** @param array{source: string, doc: array<string, mixed>} $match */
+    private function isMcpRecord(array $match): bool
+    {
+        return $match['source'] === DashboardAccess::ACTIVITY
+            && str_starts_with((string) data_get($match['doc'], 'action'), self::EXCLUDED_ACTION_PREFIX);
+    }
+}

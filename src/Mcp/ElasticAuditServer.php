@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Mcp;
 
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Tool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\ExplainTraceTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\GetEventTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\ListFilterValuesTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchActivityTool;
@@ -24,6 +25,7 @@ final class ElasticAuditServer extends Server
         SearchActivityTool::class,
         SearchHttpLogsTool::class,
         GetEventTool::class,
+        ExplainTraceTool::class,
         ListFilterValuesTool::class,
     ];
 }
