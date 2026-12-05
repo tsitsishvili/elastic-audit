@@ -6,7 +6,10 @@ namespace Tsitsishvili\ElasticAudit\Mcp;
 
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Tool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\GetEventTool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\ListFilterValuesTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchActivityTool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchHttpLogsTool;
 
 final class ElasticAuditServer extends Server
 {
@@ -19,5 +22,8 @@ final class ElasticAuditServer extends Server
     /** @var array<int, class-string<Tool>> */
     protected array $tools = [
         SearchActivityTool::class,
+        SearchHttpLogsTool::class,
+        GetEventTool::class,
+        ListFilterValuesTool::class,
     ];
 }

@@ -100,6 +100,20 @@ abstract class AuditTool extends Tool
     abstract protected function answer(array $arguments, array $allowed): array;
 
     /**
+     * Captured sources of this tool that the caller may not read.
+     *
+     * @param  list<string>  $allowed
+     * @return list<string>
+     */
+    protected function hiddenSources(array $allowed): array
+    {
+        return array_values(array_filter(
+            array_diff($this->sources(), $allowed),
+            ElasticAuditMcp::captured(...),
+        ));
+    }
+
+    /**
      * @param  array<string, mixed>  $arguments  validated arguments
      * @return array{int, int} page and per_page, defaulted
      */
