@@ -894,7 +894,7 @@ class ElasticAuditHealthCommand extends Command
         }
 
         if (! ElasticAuditMcp::laravelMcpSupported()) {
-            $this->recordError('MCP: enabled but the installed laravel/mcp is too old. Run composer require laravel/mcp:^1.3.');
+            $this->recordError('MCP: enabled but the installed laravel/mcp version is not supported. Run composer require laravel/mcp:^1.3.');
 
             return true;
         }

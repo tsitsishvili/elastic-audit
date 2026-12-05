@@ -71,4 +71,17 @@ class ElasticAuditMcpTest extends TestCase
             ElasticAuditMcp::allowedSources(Request::create('/'), ['activity', 'http', 'metrics'])
         );
     }
+
+    public function test_laravel_mcp_version_check_follows_caret_one_three(): void
+    {
+        $this->assertTrue(ElasticAuditMcp::laravelMcpSupported());
+
+        foreach (['1.3.0.0', '1.9.2.0', '1.9999999.9999999.9999999-dev', 'dev-main', null] as $version) {
+            $this->assertTrue(ElasticAuditMcp::laravelMcpVersionSupported($version), (string) $version);
+        }
+
+        foreach (['1.2.5.0', '1.2.9999999.9999999-dev', '0.9.0.0', '2.0.0.0', '2.0.0.0-beta1'] as $version) {
+            $this->assertFalse(ElasticAuditMcp::laravelMcpVersionSupported($version), $version);
+        }
+    }
 }

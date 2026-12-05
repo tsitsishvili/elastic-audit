@@ -6,7 +6,6 @@ namespace Tsitsishvili\ElasticAudit\Mcp;
 
 use Closure;
 use Composer\InstalledVersions;
-use Composer\Semver\VersionParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use InvalidArgumentException;
@@ -41,9 +40,26 @@ final class ElasticAuditMcp
     /** laravel/mcp ^1.3 is installed; an older copy (for example through Boost) lacks APIs the tools use. */
     public static function laravelMcpSupported(): bool
     {
-        return class_exists(Server::class)
-            && InstalledVersions::isInstalled('laravel/mcp')
-            && InstalledVersions::satisfies(new VersionParser, 'laravel/mcp', '^1.3');
+        if (! class_exists(Server::class) || ! InstalledVersions::isInstalled('laravel/mcp')) {
+            return false;
+        }
+
+        return self::laravelMcpVersionSupported(InstalledVersions::getVersion('laravel/mcp'));
+    }
+
+    /**
+     * Plain version_compare, because composer/semver is not a runtime dependency of this package.
+     *
+     * @internal
+     */
+    public static function laravelMcpVersionSupported(?string $normalizedVersion): bool
+    {
+        // Branch installs (dev-main, path repositories) carry no comparable number; trust them.
+        if ($normalizedVersion === null || str_starts_with($normalizedVersion, 'dev-')) {
+            return true;
+        }
+
+        return version_compare($normalizedVersion, '1.3.0', '>=') && version_compare($normalizedVersion, '2.0.0', '<');
     }
 
     public static function captured(string $source): bool
