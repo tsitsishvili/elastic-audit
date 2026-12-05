@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server;
 use Psr\Http\Message\RequestInterface;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Console\CreateActivityLogIndexCommand;
@@ -50,6 +52,7 @@ use Tsitsishvili\ElasticAudit\Http\Controllers\DashboardAssetController;
 use Tsitsishvili\ElasticAudit\Http\HttpLogClientFactory;
 use Tsitsishvili\ElasticAudit\Http\Middleware\ApplicationMetricsMiddleware;
 use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\ApplicationMetricsSubscriber;
@@ -276,6 +279,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->registerDashboardRoutes();
         $this->registerActivityDashboardRoutes();
         $this->registerMetricsDashboardRoutes();
+        $this->registerMcpRoutes();
 
         if ($this->app->runningInConsole()) {
             $this->publishes([
@@ -535,6 +539,21 @@ class ElasticAuditServiceProvider extends ServiceProvider
         ], function (): void {
             $this->loadRoutesFrom(__DIR__.'/../routes/metrics_dashboard.php');
         });
+    }
+
+    private function registerMcpRoutes(): void
+    {
+        if (! (bool) config('elastic_audit_mcp.enabled', false) || ! class_exists(Server::class)) {
+            return;
+        }
+
+        // Mcp::web() also registers the GET and DELETE routes, so the middleware wraps the whole group.
+        Route::middleware((array) config('elastic_audit_mcp.middleware'))->group(
+            fn () => Mcp::web(
+                trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/'),
+                ElasticAuditServer::class,
+            ),
+        );
     }
 
     /**

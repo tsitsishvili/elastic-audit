@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Console;
 
 use Illuminate\Console\Command;
+use Laravel\Mcp\Server;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Contracts\EntityTypeContract;
 use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
@@ -111,6 +112,7 @@ class ElasticAuditHealthCommand extends Command
         ) || $failed;
 
         $failed = $this->checkLifecycle() || $failed;
+        $failed = $this->checkMcp() || $failed;
 
         return $this->finish($failed);
     }
@@ -876,6 +878,23 @@ class ElasticAuditHealthCommand extends Command
         }
 
         return (new \ReflectionEnum($class))->getBackingType()?->getName() === 'string';
+    }
+
+    private function checkMcp(): bool
+    {
+        if (! (bool) config('elastic_audit_mcp.enabled', false)) {
+            return false;
+        }
+
+        if (! class_exists(Server::class)) {
+            $this->recordError('MCP: enabled but laravel/mcp is not installed. Run composer require laravel/mcp.');
+
+            return true;
+        }
+
+        $this->recordSuccess('MCP: server registered at /'.trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/').'.');
+
+        return false;
     }
 
     private function checkLifecycle(): bool

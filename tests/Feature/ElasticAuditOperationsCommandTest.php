@@ -26,6 +26,17 @@ class ElasticAuditOperationsCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_health_reports_mcp_server_path(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit')
+            ->assertSuccessful();
+    }
+
     public function test_health_command_warns_when_credentials_use_plain_http(): void
     {
         $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
