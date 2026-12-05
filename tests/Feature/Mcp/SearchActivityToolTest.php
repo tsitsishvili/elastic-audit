@@ -131,6 +131,8 @@ class SearchActivityToolTest extends TestCase
             ['from' => '2026-12-05', 'to' => '2026-12-01'],
             ['from' => 'yesterday'],
             ['to' => '2026-13-40'],
+            ['from' => 20261205],
+            ['to' => 20261205],
         ] as $arguments) {
             ElasticAuditServer::actingAs($this->user())
                 ->tool(SearchActivityTool::class, $arguments)

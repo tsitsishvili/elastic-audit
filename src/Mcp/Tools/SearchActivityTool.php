@@ -54,8 +54,8 @@ final class SearchActivityTool extends AuditTool
     {
         return array_fill_keys(self::STRING_FILTERS, 'nullable|string|max:200') + [
             'success'  => 'nullable|boolean',
-            'from'     => 'nullable|date',
-            'to'       => 'nullable|date|after_or_equal:from',
+            'from'     => 'nullable|string|date',
+            'to'       => 'nullable|string|date|after_or_equal:from',
             'order'    => 'nullable|in:asc,desc',
             'page'     => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:50',
