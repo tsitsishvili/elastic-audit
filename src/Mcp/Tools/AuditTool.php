@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Enums\MetaKey;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -30,6 +32,11 @@ abstract class AuditTool extends Tool
 
     public const FAILED = 'Elastic Audit could not read its log store. Try again later.';
 
+    /** Elasticsearch's default index.max_result_window: no page may reach past it. */
+    public const RESULT_WINDOW = 10000;
+
+    public const DEFAULT_PER_PAGE = 25;
+
     public function shouldRegister(): bool
     {
         return ElasticAuditMcp::allowedSources(request(), $this->sources()) !== [];
@@ -38,9 +45,17 @@ abstract class AuditTool extends Tool
     public function handle(Request $request, McpAuditTrail $trail): Response|ResponseFactory
     {
         $arguments = $request->validate($this->rules());
-        $success   = false;
-        $count     = 0;
-        $hidden    = [];
+
+        // A no-op for tools without page arguments: their defaults stay inside the window.
+        [$page, $perPage] = $this->pagination($arguments);
+
+        if ($page * $perPage > self::RESULT_WINDOW) {
+            throw ValidationException::withMessages(['page' => 'Only the first '.self::RESULT_WINDOW.' results can be paged. Narrow the filters, for example with a shorter from/to range, instead of asking for a later page.']);
+        }
+
+        $success = false;
+        $count   = 0;
+        $hidden  = [];
 
         try {
             $allowed = ElasticAuditMcp::allowedSources(request(), $this->sources());
@@ -83,6 +98,43 @@ abstract class AuditTool extends Tool
      * @throws AccessDenied
      */
     abstract protected function answer(array $arguments, array $allowed): array;
+
+    /**
+     * @param  array<string, mixed>  $arguments  validated arguments
+     * @return array{int, int} page and per_page, defaulted
+     */
+    protected function pagination(array $arguments): array
+    {
+        return [(int) ($arguments['page'] ?? 1), (int) ($arguments['per_page'] ?? self::DEFAULT_PER_PAGE)];
+    }
+
+    /**
+     * The validated from/to as ISO 8601 with an explicit offset, so Elasticsearch parses any
+     * format the `date` rule accepted. A `to` without a time means the end of that day.
+     *
+     * @param  array<string, mixed>  $arguments  validated arguments
+     * @return array{from?: string, to?: string}
+     */
+    protected function dateRange(array $arguments): array
+    {
+        $range = [];
+
+        foreach (['from', 'to'] as $key) {
+            if (empty($arguments[$key])) {
+                continue;
+            }
+
+            $date = Carbon::parse($arguments[$key], config('app.timezone'));
+
+            if ($key === 'to' && date_parse($arguments[$key])['hour'] === false) {
+                $date = $date->endOfDay();
+            }
+
+            $range[$key] = $date->toRfc3339String(true);
+        }
+
+        return $range;
+    }
 
     /** Best-effort client name: the per-request meta key of current MCP, or a plain clientInfo member. */
     private function client(Request $request): ?string

@@ -63,7 +63,7 @@ class SearchActivityToolTest extends TestCase
         $this->assertContains(['term' => ['entity.type' => 'order']], $filter);
         $this->assertContains(['term' => ['entity.id' => '123']], $filter);
         $this->assertContains(
-            ['range' => ['@timestamp' => ['gte' => '2026-12-01', 'lte' => '2026-12-05', 'time_zone' => config('app.timezone')]]],
+            ['range' => ['@timestamp' => ['gte' => '2026-12-01T00:00:00.000+00:00', 'lte' => '2026-12-05T23:59:59.999+00:00', 'time_zone' => 'UTC']]],
             $filter,
         );
         $this->assertContains(['bool' => ['must_not' => [['prefix' => ['action' => 'elastic_audit.mcp.']]]]], $filter);
@@ -77,9 +77,43 @@ class SearchActivityToolTest extends TestCase
         ElasticAuditServer::actingAs($this->user())->tool(SearchActivityTool::class, ['to' => '2026-12-05'])->assertOk();
 
         $this->assertContains(
-            ['range' => ['@timestamp' => ['lte' => '2026-12-05', 'time_zone' => config('app.timezone')]]],
+            ['range' => ['@timestamp' => ['lte' => '2026-12-05T23:59:59.999+00:00', 'time_zone' => 'UTC']]],
             $this->client->lastSearch()['body']['query']['bool']['filter'],
         );
+    }
+
+    public function test_non_iso_dates_are_normalised_with_an_offset(): void
+    {
+        config(['app.timezone' => 'Asia/Tbilisi']);
+
+        ElasticAuditServer::actingAs($this->user())->tool(SearchActivityTool::class, [
+            'from' => '2026-12-01 10:00',
+            'to'   => '2026-12-02T08:30:00Z',
+        ])->assertOk();
+
+        $this->assertContains(
+            ['range' => ['@timestamp' => [
+                'gte'       => '2026-12-01T10:00:00.000+04:00',
+                'lte'       => '2026-12-02T08:30:00.000+00:00',
+                'time_zone' => 'Asia/Tbilisi',
+            ]]],
+            $this->client->lastSearch()['body']['query']['bool']['filter'],
+        );
+    }
+
+    public function test_paging_past_the_result_window_is_rejected(): void
+    {
+        ElasticAuditServer::actingAs($this->user())
+            ->tool(SearchActivityTool::class, ['page' => 201, 'per_page' => 50])
+            ->assertHasErrors(['Narrow the filters']);
+
+        $this->assertSame([], $this->client->searchCalls);
+
+        ElasticAuditServer::actingAs($this->user())
+            ->tool(SearchActivityTool::class, ['page' => 200, 'per_page' => 50])
+            ->assertOk();
+
+        $this->assertSame(9950, $this->client->lastSearch()['body']['from']);
     }
 
     public function test_per_page_above_50_is_rejected(): void

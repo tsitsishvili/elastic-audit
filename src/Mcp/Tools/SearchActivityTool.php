@@ -64,12 +64,12 @@ final class SearchActivityTool extends AuditTool
 
     protected function answer(array $arguments, array $allowed): array
     {
-        $page    = (int) ($arguments['page'] ?? 1);
-        $perPage = (int) ($arguments['per_page'] ?? 25);
+        [$page, $perPage] = $this->pagination($arguments);
 
         $found = app(ActivityDashboardQuery::class)->search(
             ['exclude_action_prefix' => self::EXCLUDED_ACTION_PREFIX, 'timezone' => config('app.timezone')]
-                + Arr::only($arguments, [...self::STRING_FILTERS, 'success', 'from', 'to']),
+                + $this->dateRange($arguments)
+                + Arr::only($arguments, [...self::STRING_FILTERS, 'success']),
             $page,
             $perPage,
             '@timestamp',
