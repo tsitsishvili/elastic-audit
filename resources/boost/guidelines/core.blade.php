@@ -3,6 +3,8 @@
 Elastic Audit records third-party HTTP traffic and actor/model activity in a dedicated Elasticsearch cluster. HTTP
 logs and activity logs are independent subsystems with separate configuration, queues, indexes, and dashboards.
 
+- Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
+  `--no-interaction`).
 - Inspect `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`, and
   `config/log_elasticsearch.php` before changing an integration. Never edit the package files under `vendor/`.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It

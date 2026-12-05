@@ -113,23 +113,34 @@ where your agreement with that vendor covers audit data. See the [MCP guide](MCP
 
 ## Quick Start
 
-1. Install the stable v6 release from Packagist:
+```bash
+composer require tsitsishvili/elastic-audit:^6.0
+php artisan elastic-audit:install
+```
 
-    ```bash
-    composer require tsitsishvili/elastic-audit:^6.0
-    ```
+The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
+already on. Skip it with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a non-interactive run
+needs one of them. It publishes the config files and enum stubs, writes `.env` and `.env.example`, and, unless you pass
+`--no-elasticsearch`, creates the lifecycle policy and the missing indexes. It never overwrites an existing config file
+and never rolls an existing index over. Running it again adds features, and unticking one switches it off (config, indexes
+and data are kept). It ends with what is left to do: the queue worker, dashboard and MCP authorisation.
 
-2. Publish the config files and enum stubs (see [Publish Configuration](AUDIT_LOGS.md#publish-configuration)):
+### Manual setup
+
+1. Publish the config files and enum stubs (see [Publish Configuration](AUDIT_LOGS.md#publish-configuration)):
 
     ```bash
     php artisan vendor:publish --tag=elastic-audit
     ```
 
-3. Give every application a stable, unique `APP_NAME`, configure Elasticsearch, and enable the subsystem you need in
+   To publish one feature, use `elastic-audit-elasticsearch`, `elastic-audit-activity`, `elastic-audit-http`,
+   `elastic-audit-metrics` or `elastic-audit-mcp`.
+
+2. Give every application a stable, unique `APP_NAME`, configure Elasticsearch, and enable the subsystem you need in
    `.env`
    (see [Environment Variables](AUDIT_LOGS.md#environment-variables) and
    [Register Application Enums](AUDIT_LOGS.md#register-application-enums)).
-4. Install the lifecycle policy, then create the Elasticsearch indices and aliases
+3. Install the lifecycle policy, then create the Elasticsearch indices and aliases
    ([HTTP](AUDIT_LOGS.md#create-elasticsearch-index) · [Activity](ACTIVITY_LOGS.md#create-the-activity-index)):
 
     ```bash
@@ -140,7 +151,7 @@ where your agreement with that vendor covers audit data. See the [MCP guide](MCP
     php artisan elastic-audit:profiles:create-index # when profiles are enabled
     ```
 
-5. Run a queue worker for the configured logs queue (see [Queues](AUDIT_LOGS.md#queues)):
+4. Run a queue worker for the configured logs queue (see [Queues](AUDIT_LOGS.md#queues)):
 
     ```bash
     php artisan queue:work --queue=default
