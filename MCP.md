@@ -128,8 +128,9 @@ Requiring Passport's `mcp:use` scope is optional. To make the server accept only
 'middleware' => ['auth:api', 'scope:mcp:use', 'throttle:60,1'],
 ```
 
-For this to work, declare the scope in your Passport setup (`Passport::tokensCan(['mcp:use' => '...'])`) and register
-Passport's `scope` middleware alias.
+`Mcp::oauthRoutes()` registers the `mcp:use` scope with Passport, and the `scope` middleware alias must be registered
+in your application. If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that call
+replaces the registered scopes.
 
 Developer tools such as Claude Code can use a personal token instead. Sanctum tokens work if you set the middleware to
 `['auth:sanctum', 'throttle:60,1']`.
@@ -142,13 +143,10 @@ responsible for refusing it.
 
 Use the full URL of the route, for example `https://app.example.com/mcp/elastic-audit`.
 
-- **Claude (claude.ai and the desktop app):** Settings, Connectors, Add custom connector. Paste the URL and sign in
-  when your application's OAuth page opens.
-- **ChatGPT:** Settings, Connectors (developer mode), add a custom MCP connector with the URL and sign in the same way.
+- **Claude and ChatGPT:** add the URL as a custom connector (remote MCP server) in the app, then sign in through your
+  application's OAuth page.
 - **Claude Code:** `claude mcp add --transport http elastic-audit https://app.example.com/mcp/elastic-audit`, with a
   bearer token if you use Sanctum (`--header "Authorization: Bearer <token>"`).
-
-Menus move around in these apps; if one differs, look for "custom connector" or "remote MCP server".
 
 ## Data leaves your application
 
