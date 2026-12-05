@@ -199,6 +199,10 @@ class ActivityDashboardQuery
             $clauses[] = ['term' => ['success' => filter_var($filters['success'], FILTER_VALIDATE_BOOL)]];
         }
 
+        if (isset($filters['exclude_action_prefix']) && $filters['exclude_action_prefix'] !== '') {
+            $clauses[] = ['bool' => ['must_not' => [['prefix' => ['action' => (string) $filters['exclude_action_prefix']]]]]];
+        }
+
         $range = [];
 
         if (! empty($filters['from'])) {
