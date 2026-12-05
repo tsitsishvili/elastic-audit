@@ -235,7 +235,7 @@ class InstallCommand extends Command
         }
 
         $connection = $hostSet || ! $this->input->isInteractive() ? [] : $this->askConnection();
-        // Connection keys .env already has keep their values.
+        // Connection keys .env already sets keep their values; empty ones (KEY="" too) are filled by overwriting.
         $newConnection = array_filter($connection, fn (string $key): bool => ! $env->has($key), ARRAY_FILTER_USE_KEY);
 
         if (! $parsable || ! $env->writable()) {
@@ -246,7 +246,7 @@ class InstallCommand extends Command
             }
         } else {
             $env->write($switches, overwrite: true);
-            $env->write($newConnection, overwrite: false);
+            $env->write($newConnection, overwrite: true);
 
             $example = new EnvironmentFile($this->laravel->environmentPath().DIRECTORY_SEPARATOR.'.env.example');
 

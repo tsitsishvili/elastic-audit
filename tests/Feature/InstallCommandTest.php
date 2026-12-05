@@ -161,6 +161,18 @@ class InstallCommandTest extends TestCase
         $this->assertNotSame($fake, $this->app->make(LogElasticsearchClientInterface::class));
     }
 
+    public function test_connection_fills_empty_quoted_keys_and_keeps_set_ones(): void
+    {
+        $this->skipWithoutEnvWriter();
+        file_put_contents($this->directory.'/.env', "APP_NAME=shop\nLOG_ELASTICSEARCH_HOST=\"\"\nLOG_ELASTICSEARCH_PORT=9200\n");
+
+        $this->answerConnectionQuestions()->assertSuccessful();
+
+        $env = $this->env('.env');
+        $this->assertSame('es.internal', $env['LOG_ELASTICSEARCH_HOST']);
+        $this->assertSame('9200', $env['LOG_ELASTICSEARCH_PORT']);
+    }
+
     public function test_connection_is_not_asked_when_host_is_set(): void
     {
         $fake = new FakeLogElasticsearchClient;
