@@ -50,6 +50,9 @@
 /vendor                export-ignore
 /vendor/**             export-ignore
 /phpunit.xml           export-ignore
+# README images: shown on GitHub and Packagist, not needed in an installed package.
+/art                   export-ignore
+/art/**                export-ignore
 /CONTRIBUTING.md       export-ignore
 /CODING_STANDARDS.md   export-ignore
 Thumbs.db               export-ignore

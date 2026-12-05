@@ -1,10 +1,72 @@
 # Elastic Audit
 
-Laravel package that logs third-party HTTP traffic and actor/model activity to a dedicated Elasticsearch cluster.
+[![Tests](https://github.com/tsitsishvili/elastic-audit/actions/workflows/tests.yml/badge.svg)](https://github.com/tsitsishvili/elastic-audit/actions/workflows/tests.yml)
+[![Latest version](https://img.shields.io/packagist/v/tsitsishvili/elastic-audit)](https://packagist.org/packages/tsitsishvili/elastic-audit)
+[![License](https://img.shields.io/packagist/l/tsitsishvili/elastic-audit)](LICENSE)
 
-Elastic Audit is intended for internal applications that need a consistent audit/debug trail for provider calls,
-callbacks, latency, status codes, entity context, sanitized payload previews, and domain activity. The package has two
-independent subsystems that share one Elasticsearch connection:
+**Audit logs for the third-party API calls your Laravel app makes, with the secrets removed before anything is
+stored.**
+
+Logging an API call usually means logging everything in it: the bearer token, the card number, the customer's email.
+Elastic Audit records those calls, and the webhooks you receive, in your own Elasticsearch, and redacts what should
+never be kept before the log is even queued.
+
+![A payment request as the application sent it, and the same request as Elastic Audit stored it](art/redaction.png)
+
+## What you get
+
+- **HTTP logs.** Outgoing requests to providers and incoming webhooks: request, response, status, timing, attempt, and
+  the entity and trace each call belongs to.
+- **Redaction before storage.** Headers and body fields are matched by name, so `Authorization`, `customer_email`,
+  `billingEmail`, `card[number]` and `otp_code` never reach the queue or the index. See
+  [Redaction Notes](AUDIT_LOGS.md#redaction-notes).
+- **An activity trail.** Who changed what, with old and new values, from Eloquent models or your own domain events.
+- **Traces and performance, optional.** One timeline for a request, its queries, outbound calls and queue jobs, plus
+  transactions, spans and PHP profiles. See the [Metrics Guide](METRICS.md).
+- **Dashboards included.** Served by the package itself, behind your own authorization callback.
+
+Capture runs through encrypted queue jobs, and a failure to log never breaks the request being logged.
+
+![The HTTP log overview: a week of third-party traffic with volume, failures and latency](art/dashboard.png)
+
+## Log a call
+
+Use `HttpLog::make()` where you would use Laravel's `Http` facade. It returns the same `PendingRequest`:
+
+```php
+use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
+use Tsitsishvili\ElasticAudit\Facades\HttpLog;
+
+$response = HttpLog::make(
+    provider: Provider::Stripe,
+    eventType: EventType::PaymentCharge,
+    context: HttpLogContext::forEntity(EntityType::Order, (string) $order->id),
+)
+    ->withToken(config('services.stripe.secret'))
+    ->post('https://api.stripe.com/v1/payment_intents', $payload);
+```
+
+`Provider`, `EventType` and `EntityType` are backed enums in your application. For webhooks, add
+`IncomingHttpLogMiddleware` to the route and name the provider from your own code. For model changes, add the
+`ActivityLoggable` trait. The guides below cover each one.
+
+## Is it for you?
+
+It fits when your application calls payment, shipping, messaging or similar APIs, you need to answer "what exactly did
+we send, and what came back?" weeks later, and you already run Elasticsearch or are willing to.
+
+Know these before you install:
+
+- **It needs Elasticsearch** (8 or 9) and a queue worker. There is no database driver.
+- **Redaction works by field name.** A secret inside free text, or under a key that does not look sensitive, is stored
+  as it is. Add your own names with `redaction.block`. Bodies that are not JSON or form data are not stored at all by
+  default, only a keyed hash of them.
+- **Only calls made through the package are logged.** Laravel's `Http::pool()` and `batch()` bypass it.
+- **It is not a tamper-proof ledger.** See the [Security Policy and Threat Model](SECURITY.md).
+
+## How it is organised
+
+The package has two independent subsystems that share one Elasticsearch connection:
 
 - **Audit logs / HTTP logs** — outgoing third-party requests and incoming callbacks through the `HttpLog` facade and
   HTTP middleware.
@@ -171,22 +233,10 @@ Published files are copies. Re-run the command with `--force` after upgrading th
 - [Contributing](https://github.com/tsitsishvili/elastic-audit/blob/main/CONTRIBUTING.md)
 - [Coding Standards](https://github.com/tsitsishvili/elastic-audit/blob/main/CODING_STANDARDS.md)
 
-## Internal Versioning
+## Versioning
 
-Use Git tags as Composer versions.
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Recommended policy:
-
-- Patch: bug fixes only, for example `v1.0.1`
-- Minor: backward-compatible features, for example `v1.1.0`
-- Major: breaking config, contract, class, or behavior changes, for example `v2.0.0`
-
-Applications should depend on stable tags:
+Releases follow [Semantic Versioning](https://semver.org) and are published as Git tags. Depend on a stable tag, and
+avoid `dev-main` in production:
 
 ```json
 {
@@ -196,4 +246,4 @@ Applications should depend on stable tags:
 }
 ```
 
-Avoid using `dev-main` in production applications.
+Breaking changes and the steps they need are in the [Upgrade Guide](UPGRADE.md).
