@@ -32,6 +32,7 @@ use Tsitsishvili\ElasticAudit\Console\CreateLogLifecyclePolicyCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateProfilesIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
+use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneActivityLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneHttpLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneMetricsCommand;
@@ -332,6 +333,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
             PruneProfilesCommand::class,
             RolloverProfilesIndexCommand::class,
             ElasticAuditHealthCommand::class,
+            InstallCommand::class,
         ]);
     }
 
