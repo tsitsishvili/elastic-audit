@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-07
+
+This minor release adds a guided installer and an optional MCP server. No default, stored value or mapping changes; see
+the [Upgrade Guide](UPGRADE.md#upgrading-from-600).
+
 ### Added
 
 - `php artisan elastic-audit:install`: a guided installer that publishes config, writes `.env` and creates the lifecycle
@@ -14,10 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `elastic-audit-activity`, `elastic-audit-http`, `elastic-audit-metrics` and `elastic-audit-mcp`; `elastic-audit` still
   publishes everything.
 - Optional read-only MCP server (`laravel/mcp`, off by default) for Claude, ChatGPT and other assistants, with the tools
-  `search_activity`, `search_http_logs`, `get_event`, `explain_trace` and `list_filter_values`; `search_activity` also filters by `request_id`. Access is decided per
-  source by `ElasticAuditMcp::auth()`, separately from `Dashboard::auth()`, and is limited to the `local` environment
-  until a callback is registered. Every tool call is audited as `elastic_audit.mcp.tool_called`, and
-  `elastic-audit:health` checks the route. See [MCP.md](MCP.md).
+  `search_activity`, `search_http_logs`, `get_event`, `explain_trace` and `list_filter_values`; `search_activity` also
+  filters by `request_id`. Access is decided per source by `ElasticAuditMcp::auth()`, separately from
+  `Dashboard::auth()`, and is limited to the `local` environment until a callback is registered. Every tool call is
+  audited as `elastic_audit.mcp.tool_called`, and `elastic-audit:health` checks the route. See [MCP.md](MCP.md).
 
 ## [6.0.0] - 2026-12-05
 
@@ -616,7 +621,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.0.0...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.0...HEAD
+[6.1.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.0.0...v6.1.0
 [6.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.1...v6.0.0
 [5.3.1]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.0...v5.3.1
 [5.3.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.2.0...v5.3.0

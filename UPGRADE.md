@@ -5,6 +5,18 @@ For the full list of changes see the [Changelog](CHANGELOG.md).
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 6.0.0
+
+6.1.0 is a minor release, so an existing `^6.0` constraint picks it up with
+`composer update tsitsishvili/elastic-audit`. No default or mapping changed, so no create-index or rollover run is
+required.
+
+### Optional: MCP server
+
+The read-only MCP server is off by default and is not registered unless `laravel/mcp` is installed and
+`ELASTIC_AUDIT_MCP_ENABLED=true`. Read [MCP.md](MCP.md) before turning it on: tool results are sent to the AI vendor
+behind the assistant.
+
 ## Upgrading from 5.3.1
 
 6.0.0 is a major release: it changes defaults and what is stored, so an existing `^5.0` constraint does not pick it
