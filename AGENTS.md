@@ -23,6 +23,8 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
 
 ## Rules
 
+- Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
+  `--no-interaction`) instead of publishing and creating indexes by hand.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`, and
   `config/log_elasticsearch.php` before changing an integration. **Never edit files under `vendor/`.**
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
@@ -74,6 +76,10 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
   Permanent documents have a null `retention_days` and are ignored by prune commands. ILM independently deletes whole
   indexes, so permanent storage also requires `log_elasticsearch.lifecycle.delete_enabled=false` and an updated policy.
   Finite values must be `1`–`32767`.
+- The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
+  `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
+  a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
+  never enable `include_http_bodies` without being asked. See `MCP.md`.
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. Add `--json` for deployment
   automation. Use `--all` only when aliases for
   disabled subsystems have also been provisioned and should be checked. Install the lifecycle policy before creating

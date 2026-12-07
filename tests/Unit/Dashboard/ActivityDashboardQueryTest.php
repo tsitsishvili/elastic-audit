@@ -90,6 +90,16 @@ class ActivityDashboardQueryTest extends TestCase
         $this->assertContains(['term' => ['execution.name' => 'App\\Jobs\\SyncInvoice']], $filter);
     }
 
+    public function test_exclude_action_prefix_adds_must_not_prefix(): void
+    {
+        $this->query->search(['exclude_action_prefix' => 'elastic_audit.mcp.']);
+
+        $this->assertContains(
+            ['bool' => ['must_not' => [['prefix' => ['action' => 'elastic_audit.mcp.']]]]],
+            $this->client->lastSearch()['body']['query']['bool']['filter'],
+        );
+    }
+
     public function test_find_returns_null_when_no_hit(): void
     {
         $this->client->searchResponse = ['hits' => ['total' => ['value' => 0], 'hits' => []]];
