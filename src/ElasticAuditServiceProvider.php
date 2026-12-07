@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Mcp\Facades\Mcp;
 use Psr\Http\Message\RequestInterface;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Console\CreateActivityLogIndexCommand;
@@ -31,6 +32,7 @@ use Tsitsishvili\ElasticAudit\Console\CreateLogLifecyclePolicyCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateProfilesIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
+use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneActivityLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneHttpLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneMetricsCommand;
@@ -50,6 +52,8 @@ use Tsitsishvili\ElasticAudit\Http\Controllers\DashboardAssetController;
 use Tsitsishvili\ElasticAudit\Http\HttpLogClientFactory;
 use Tsitsishvili\ElasticAudit\Http\Middleware\ApplicationMetricsMiddleware;
 use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
+use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\ApplicationMetricsSubscriber;
@@ -81,6 +85,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/log_elasticsearch.php', 'log_elasticsearch');
         $this->mergeConfigFrom(__DIR__.'/../config/activity_logs.php', 'activity_logs');
         $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit_metrics.php', 'elastic_audit_metrics');
+        $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit_mcp.php', 'elastic_audit_mcp');
         $this->configureIndexNames();
 
         $this->app->singleton(
@@ -275,15 +280,24 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->registerDashboardRoutes();
         $this->registerActivityDashboardRoutes();
         $this->registerMetricsDashboardRoutes();
+        $this->registerMcpRoutes();
 
         if ($this->app->runningInConsole()) {
-            $this->publishes([
-                __DIR__.'/../config/http_logs.php'             => config_path('http_logs.php'),
-                __DIR__.'/../config/log_elasticsearch.php'     => config_path('log_elasticsearch.php'),
-                __DIR__.'/../config/activity_logs.php'         => config_path('activity_logs.php'),
-                __DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php'),
-                __DIR__.'/../stubs/Enums/ElasticAudit'         => app_path('Enums/ElasticAudit'),
-            ], 'elastic-audit');
+            $featurePublishes = [
+                'elastic-audit-elasticsearch' => [__DIR__.'/../config/log_elasticsearch.php' => config_path('log_elasticsearch.php')],
+                'elastic-audit-activity'      => [__DIR__.'/../config/activity_logs.php' => config_path('activity_logs.php')],
+                'elastic-audit-http'          => [
+                    __DIR__.'/../config/http_logs.php'     => config_path('http_logs.php'),
+                    __DIR__.'/../stubs/Enums/ElasticAudit' => app_path('Enums/ElasticAudit'),
+                ],
+                'elastic-audit-metrics' => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
+                'elastic-audit-mcp'     => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
+            ];
+
+            foreach ($featurePublishes as $tag => $paths) {
+                $this->publishes($paths, $tag);
+                $this->publishes($paths, 'elastic-audit');
+            }
 
             $this->publishes([
                 __DIR__.'/../resources/views' => resource_path('views/vendor/elastic-audit'),
@@ -319,6 +333,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
             PruneProfilesCommand::class,
             RolloverProfilesIndexCommand::class,
             ElasticAuditHealthCommand::class,
+            InstallCommand::class,
         ]);
     }
 
@@ -533,6 +548,21 @@ class ElasticAuditServiceProvider extends ServiceProvider
         ], function (): void {
             $this->loadRoutesFrom(__DIR__.'/../routes/metrics_dashboard.php');
         });
+    }
+
+    private function registerMcpRoutes(): void
+    {
+        if (! (bool) config('elastic_audit_mcp.enabled', false) || ! ElasticAuditMcp::laravelMcpSupported()) {
+            return;
+        }
+
+        // Mcp::web() also registers the GET and DELETE routes, so the middleware wraps the whole group.
+        Route::middleware((array) config('elastic_audit_mcp.middleware'))->group(
+            fn () => Mcp::web(
+                trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/'),
+                ElasticAuditServer::class,
+            ),
+        );
     }
 
     /**

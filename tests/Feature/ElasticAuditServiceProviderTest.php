@@ -111,6 +111,25 @@ class ElasticAuditServiceProviderTest extends TestCase
         );
     }
 
+    public function test_feature_publish_tags_publish_only_their_files(): void
+    {
+        $expected = [
+            'elastic-audit-elasticsearch' => [config_path('log_elasticsearch.php')],
+            'elastic-audit-activity'      => [config_path('activity_logs.php')],
+            'elastic-audit-http'          => [config_path('http_logs.php'), app_path('Enums/ElasticAudit')],
+            'elastic-audit-metrics'       => [config_path('elastic_audit_metrics.php')],
+            'elastic-audit-mcp'           => [config_path('elastic_audit_mcp.php')],
+        ];
+
+        foreach ($expected as $tag => $targets) {
+            $this->assertEqualsCanonicalizing(
+                $targets,
+                array_values(ServiceProvider::pathsToPublish(ElasticAuditServiceProvider::class, $tag)),
+                $tag,
+            );
+        }
+    }
+
     public function test_dashboard_assets_have_a_dedicated_publish_tag(): void
     {
         $paths = ServiceProvider::pathsToPublish(

@@ -1,0 +1,528 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tsitsishvili\ElasticAudit\Tests\Feature;
+
+use Dotenv\Dotenv;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
+use Illuminate\Testing\PendingCommand;
+use RuntimeException;
+use Tsitsishvili\ElasticAudit\Console\InstallCommand;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
+use Tsitsishvili\ElasticAudit\Tests\TestCase;
+
+class InstallCommandTest extends TestCase
+{
+    private const CHECKLIST = 'Which features do you want to set up?';
+
+    private const FEATURE_CHOICES = [
+        'activity' => 'Activity logs   model changes and who made them',
+        'http'     => 'HTTP logs       outgoing calls and incoming callbacks',
+        'metrics'  => 'Performance     requests, queries, jobs (APM)',
+        'profiles' => 'PHP profiles    part of Performance; needs Excimer or XHProf',
+        'mcp'      => 'MCP server      ask Claude/ChatGPT; needs laravel/mcp',
+    ];
+
+    private const LOGIN = 'How does the app log in to Elasticsearch?';
+
+    private const LOGIN_CHOICES = ['No login', 'Username and password', 'API key'];
+
+    private const CONFIRM = 'Create the lifecycle policy and %s on https://es.test:9201?';
+
+    private string $directory;
+
+    /** @var array{0: ?string, 1: ?string}|null The server and env APP_CONFIG_CACHE from before a test changed it. */
+    private ?array $configCacheEnv = null;
+
+    protected function tearDown(): void
+    {
+        if ($this->configCacheEnv !== null) {
+            [$server, $env] = $this->configCacheEnv;
+            unset($_SERVER['APP_CONFIG_CACHE'], $_ENV['APP_CONFIG_CACHE']);
+
+            if ($server !== null) {
+                $_SERVER['APP_CONFIG_CACHE'] = $server;
+            }
+
+            if ($env !== null) {
+                $_ENV['APP_CONFIG_CACHE'] = $env;
+            }
+        }
+
+        (new Filesystem)->deleteDirectory($this->directory);
+
+        parent::tearDown();
+    }
+
+    public function test_non_interactive_run_without_flags_fails(): void
+    {
+        $this->assertStringStartsWith($this->directory.'/', config_path());
+
+        $this->artisan('elastic-audit:install', ['--no-interaction' => true])
+            ->expectsOutput('Pick features with --all or --activity/--http/--metrics/--profiles/--mcp.')
+            ->assertExitCode(1);
+
+        $this->assertSame(['.env'], array_values(array_diff(scandir($this->directory), ['.', '..'])));
+    }
+
+    public function test_flags_publish_only_the_chosen_features(): void
+    {
+        $this->skipWithoutEnvWriter();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])->assertSuccessful();
+
+        $this->assertFileExists(config_path('log_elasticsearch.php'));
+        $this->assertFileExists(config_path('http_logs.php'));
+        $this->assertFileExists(app_path('Enums/ElasticAudit/Provider.php'));
+        $this->assertDirectoryExists(public_path('vendor/elastic-audit'));
+        $this->assertFileDoesNotExist(config_path('activity_logs.php'));
+        $this->assertFileDoesNotExist(config_path('elastic_audit_metrics.php'));
+        $this->assertFileDoesNotExist(config_path('elastic_audit_mcp.php'));
+
+        $env = $this->env('.env');
+        $this->assertSame('true', $env['HTTP_LOGS_ENABLED']);
+        $this->assertArrayNotHasKey('ACTIVITY_LOGS_ENABLED', $env);
+    }
+
+    public function test_fresh_http_config_points_at_the_published_enums(): void
+    {
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])->assertSuccessful();
+
+        $config = require config_path('http_logs.php');
+
+        $this->assertSame('App\Enums\ElasticAudit\Provider', $config['enums']['provider']);
+        $this->assertSame('App\Enums\ElasticAudit\EventType', $config['enums']['event_type']);
+        $this->assertSame('App\Enums\ElasticAudit\EntityType', $config['enums']['entity_type']);
+        $this->assertSame('none', $config['enums']['entity_type_default']);
+    }
+
+    public function test_rerun_keeps_existing_config_files(): void
+    {
+        mkdir(config_path());
+        $custom = "<?php return ['custom' => true, 'enums' => ['provider' => null]];";
+        file_put_contents(config_path('http_logs.php'), $custom);
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('Kept '.config_path('http_logs.php'))
+            ->expectsOutputToContain('Published '.config_path('log_elasticsearch.php'))
+            ->assertSuccessful();
+
+        $this->assertSame($custom, file_get_contents(config_path('http_logs.php')));
+    }
+
+    public function test_checklist_writes_every_switch(): void
+    {
+        $this->skipWithoutEnvWriter();
+
+        $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
+            ->expectsChoice(self::CHECKLIST, ['http', 'mcp'], self::FEATURE_CHOICES)
+            ->assertSuccessful();
+
+        $env = $this->env('.env');
+        $this->assertSame('false', $env['ACTIVITY_LOGS_ENABLED']);
+        $this->assertSame('true', $env['HTTP_LOGS_ENABLED']);
+        $this->assertSame('false', $env['ELASTIC_AUDIT_METRICS_ENABLED']);
+        $this->assertSame('false', $env['ELASTIC_AUDIT_PROFILES_ENABLED']);
+        $this->assertSame('true', $env['ELASTIC_AUDIT_MCP_ENABLED']);
+    }
+
+    public function test_enabled_features_reflect_current_switches(): void
+    {
+        config([
+            'activity_logs.enabled'                  => true,
+            'http_logs.enabled'                      => true,
+            'elastic_audit_metrics.enabled'          => false,
+            'elastic_audit_metrics.profiles.enabled' => true,
+            'elastic_audit_mcp.enabled'              => false,
+        ]);
+        $command = $this->app->make(InstallCommand::class);
+
+        $this->assertSame(['activity', 'http'], $command->enabledFeatures());
+
+        config(['elastic_audit_metrics.enabled' => true]);
+
+        $this->assertSame(['activity', 'http', 'metrics', 'profiles'], $command->enabledFeatures());
+    }
+
+    public function test_profiles_flag_adds_performance(): void
+    {
+        $this->skipWithoutEnvWriter();
+
+        $this->artisan('elastic-audit:install', ['--profiles' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('Performance was added')
+            ->assertSuccessful();
+
+        $env = $this->env('.env');
+        $this->assertSame('true', $env['ELASTIC_AUDIT_METRICS_ENABLED']);
+        $this->assertSame('true', $env['ELASTIC_AUDIT_PROFILES_ENABLED']);
+        $this->assertFileExists(config_path('elastic_audit_metrics.php'));
+    }
+
+    public function test_connection_is_asked_when_host_is_empty(): void
+    {
+        $this->skipWithoutEnvWriter();
+        file_put_contents($this->directory.'/.env', "APP_NAME=shop\nLOG_ELASTICSEARCH_HOST=\n");
+        $fake = new FakeLogElasticsearchClient;
+        $this->app->instance(LogElasticsearchClientInterface::class, $fake);
+
+        $this->answerConnectionQuestions()->assertSuccessful();
+
+        $env = $this->env('.env');
+        $this->assertSame('es.internal', $env['LOG_ELASTICSEARCH_HOST']);
+        $this->assertSame('9201', $env['LOG_ELASTICSEARCH_PORT']);
+        $this->assertSame('https', $env['LOG_ELASTICSEARCH_SCHEME']);
+        $this->assertSame('elastic', $env['LOG_ELASTICSEARCH_USERNAME']);
+        $this->assertSame('p@ss w#rd', $env['LOG_ELASTICSEARCH_PASSWORD']);
+        $this->assertSame('es.internal', config('log_elasticsearch.hosts.0.host'));
+        $this->assertNotSame($fake, $this->app->make(LogElasticsearchClientInterface::class));
+    }
+
+    public function test_connection_fills_empty_quoted_keys_and_keeps_set_ones(): void
+    {
+        $this->skipWithoutEnvWriter();
+        file_put_contents($this->directory.'/.env', "APP_NAME=shop\nLOG_ELASTICSEARCH_HOST=\"\"\nLOG_ELASTICSEARCH_PORT=9200\n");
+
+        $this->answerConnectionQuestions()->assertSuccessful();
+
+        $env = $this->env('.env');
+        $this->assertSame('es.internal', $env['LOG_ELASTICSEARCH_HOST']);
+        $this->assertSame('9200', $env['LOG_ELASTICSEARCH_PORT']);
+    }
+
+    public function test_connection_is_not_asked_when_host_is_set(): void
+    {
+        $fake = new FakeLogElasticsearchClient;
+        $this->app->instance(LogElasticsearchClientInterface::class, $fake);
+
+        $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
+            ->expectsChoice(self::CHECKLIST, ['activity'], self::FEATURE_CHOICES)
+            ->assertSuccessful();
+
+        $this->assertSame($fake, $this->app->make(LogElasticsearchClientInterface::class));
+    }
+
+    public function test_env_example_gets_keys_without_secrets(): void
+    {
+        $this->skipWithoutEnvWriter();
+        file_put_contents($this->directory.'/.env', "APP_NAME=shop\nLOG_ELASTICSEARCH_HOST=\n");
+        file_put_contents($this->directory.'/.env.example', "APP_NAME=Example\nLOG_ELASTICSEARCH_PORT=9200\n");
+
+        $this->answerConnectionQuestions()->assertSuccessful();
+
+        $example = $this->env('.env.example');
+        $this->assertSame('es.internal', $example['LOG_ELASTICSEARCH_HOST']);
+        $this->assertSame('', $example['LOG_ELASTICSEARCH_PASSWORD']);
+        $this->assertSame('true', $example['ACTIVITY_LOGS_ENABLED']);
+        $this->assertSame('Example', $example['APP_NAME']);
+        $this->assertSame('9200', $example['LOG_ELASTICSEARCH_PORT']);
+        $this->assertStringNotContainsString('p@ss', (string) file_get_contents($this->directory.'/.env.example'));
+    }
+
+    public function test_missing_env_prints_the_lines(): void
+    {
+        unlink($this->directory.'/.env');
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('HTTP_LOGS_ENABLED=true')
+            ->assertSuccessful();
+
+        $this->assertFileDoesNotExist($this->directory.'/.env');
+    }
+
+    public function test_malformed_env_is_left_alone_and_the_lines_are_printed(): void
+    {
+        // phpdotenv below 5.8 skips an unterminated quote, but every version rejects a name with a space.
+        file_put_contents($this->directory.'/.env', "APP NAME=x\n");
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('could not be parsed')
+            ->expectsOutputToContain('HTTP_LOGS_ENABLED=true')
+            ->assertSuccessful();
+
+        $this->assertSame("APP NAME=x\n", file_get_contents($this->directory.'/.env'));
+    }
+
+    public function test_default_app_name_warns(): void
+    {
+        config(['app.name' => 'Laravel']);
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('grouped by app name')
+            ->assertExitCode(0);
+    }
+
+    public function test_creates_policy_and_missing_indexes_then_runs_health(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('Elasticsearch cluster reachable.')
+            ->assertExitCode(0);
+
+        $this->assertSame(1, $fake->policies);
+        $this->assertSame([
+            config('activity_logs.index_alias').'-000001',
+            config('http_logs.index_alias').'-000001',
+        ], $fake->created);
+        $this->assertSame(2, $fake->pings);
+    }
+
+    public function test_existing_write_alias_is_not_rolled_over(): void
+    {
+        $fake          = $this->fakeCluster();
+        $fake->aliases = [config('activity_logs.index_alias_write')];
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true])
+            ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'yes')
+            ->expectsOutputToContain('php artisan activity-logs:rollover')
+            ->assertExitCode(0);
+
+        $this->assertSame([config('http_logs.index_alias').'-000001'], $fake->created);
+        $this->assertSame([], $fake->rolledOver);
+    }
+
+    public function test_declining_the_confirmation_skips_with_commands_printed(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'no')
+            ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->assertExitCode(0);
+
+        $this->assertSame(0, $fake->policies);
+        $this->assertSame([], $fake->created);
+    }
+
+    public function test_unreachable_cluster_skips_with_commands_printed(): void
+    {
+        $fake            = $this->fakeCluster();
+        $fake->reachable = false;
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsOutputToContain('https://es.test:9201')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->assertExitCode(0);
+
+        $this->assertSame(1, $fake->pings);
+        $this->assertSame(0, $fake->policies);
+        $this->assertSame([], $fake->created);
+    }
+
+    public function test_no_elasticsearch_flag_skips(): void
+    {
+        $this->bindUntouchableClient();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:metrics:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->doesntExpectOutputToContain('http-logs:create-index')
+            ->assertExitCode(0);
+    }
+
+    public function test_cached_config_skips(): void
+    {
+        $this->configCacheEnv = [$_SERVER['APP_CONFIG_CACHE'] ?? null, $_ENV['APP_CONFIG_CACHE'] ?? null];
+        file_put_contents($this->directory.'/config-cache.php', '<?php return [];');
+        $_SERVER['APP_CONFIG_CACHE'] = $_ENV['APP_CONFIG_CACHE'] = $this->directory.'/config-cache.php';
+        // Newer Laravel memoises the check at boot; forgetting it makes the next call look for the file.
+        $this->app->forgetInstance('config_loaded_from_cache');
+        $this->assertTrue($this->app->configurationIsCached());
+        $this->bindUntouchableClient();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsOutputToContain('config:clear')
+            ->expectsOutputToContain('php artisan activity-logs:create-index')
+            ->assertExitCode(0);
+    }
+
+    public function test_failed_index_step_stops_the_rest(): void
+    {
+        $fake          = $this->fakeCluster();
+        $fake->failing = config('activity_logs.index_alias');
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('php artisan http-logs:create-index')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->assertExitCode(1);
+
+        $this->assertSame(1, $fake->policies);
+        $this->assertSame([], $fake->created);
+        $this->assertSame(1, $fake->pings, 'health must not run');
+    }
+
+    public function test_health_failure_keeps_exit_zero(): void
+    {
+        $this->fakeCluster();
+        config(['http_logs.enums.provider' => null]);
+        $error = 'HTTP logs: enums.provider must be a string-backed enum';
+
+        $exitCode = $this->withoutMockingConsoleOutput()
+            ->artisan('elastic-audit:install', ['--http' => true, '--no-interaction' => true]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exitCode);
+        $this->assertSame(2, substr_count($output, $error), $output);
+        $this->assertStringContainsString($error, Str::after($output, "What's left"));
+    }
+
+    public function test_profiles_index_is_created_after_metrics(): void
+    {
+        $fake = $this->fakeCluster();
+
+        $this->artisan('elastic-audit:install', ['--profiles' => true, '--no-interaction' => true])->assertExitCode(0);
+
+        $this->assertSame([
+            config('elastic_audit_metrics.index_alias').'-000001',
+            config('elastic_audit_metrics.profiles.index_alias').'-000001',
+        ], $fake->created);
+    }
+
+    public function test_next_steps_list_queues_once(): void
+    {
+        config([
+            'activity_logs.queue'                  => 'default',
+            'elastic_audit_metrics.queue'          => 'elastic-audit-metrics',
+            'elastic_audit_metrics.profiles.queue' => 'elastic-audit-metrics',
+        ]);
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--profiles' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('php artisan queue:work --queue=default,elastic-audit-metrics')
+            ->assertExitCode(0);
+    }
+
+    public function test_next_steps_mention_dashboard_and_mcp_auth(): void
+    {
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--mcp' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('Dashboard::auth')
+            ->expectsOutputToContain('ElasticAuditMcp::auth')
+            ->assertExitCode(0);
+    }
+
+    protected function defineEnvironment($app): void
+    {
+        $this->directory = sys_get_temp_dir().'/elastic-audit-install-'.bin2hex(random_bytes(6));
+        mkdir($this->directory);
+        file_put_contents($this->directory.'/.env', "APP_NAME=shop\nLOG_ELASTICSEARCH_HOST=localhost\n");
+
+        $app->useConfigPath($this->directory.'/config');
+        $app->useAppPath($this->directory.'/app');
+        $app->usePublicPath($this->directory.'/public');
+        $app->useEnvironmentPath($this->directory);
+        $app['config']->set('app.name', 'shop');
+        $app['config']->set('log_elasticsearch.hosts.0', ['host' => 'es.test', 'port' => 9201, 'scheme' => 'https']);
+    }
+
+    /** A cluster double that records the setup calls; aliases put during the run count as existing. */
+    private function fakeCluster(): FakeLogElasticsearchClient
+    {
+        $fake = new class extends FakeLogElasticsearchClient
+        {
+            public bool $reachable = true;
+
+            /** @var list<string> */
+            public array $aliases = [];
+
+            /** Read alias whose index creation fails. */
+            public ?string $failing = null;
+
+            public int $pings = 0;
+
+            public int $policies = 0;
+
+            /** @var list<string> */
+            public array $created = [];
+
+            /** @var list<string> */
+            public array $rolledOver = [];
+
+            public function ping(): bool
+            {
+                $this->pings++;
+
+                return $this->reachable;
+            }
+
+            public function existsIndex(string $index): bool
+            {
+                return false;
+            }
+
+            public function existsAlias(string $name): bool
+            {
+                return in_array($name, $this->aliases, true);
+            }
+
+            public function putAlias(string $index, string $name, array $params = []): void
+            {
+                $this->aliases[] = $name;
+            }
+
+            public function putLifecyclePolicy(string $name, array $policy): void
+            {
+                $this->policies++;
+            }
+
+            public function createIndex(array $params): array
+            {
+                if ($this->failing !== null && str_starts_with($params['index'], $this->failing.'-')) {
+                    throw new RuntimeException('index refused');
+                }
+
+                $this->created[] = $params['index'];
+
+                return [];
+            }
+
+            public function rollover(string $alias, array $conditions, ?string $newIndex = null): array
+            {
+                $this->rolledOver[] = $alias;
+
+                return ['rolled_over' => true];
+            }
+        };
+
+        $this->app->instance(LogElasticsearchClientInterface::class, $fake);
+
+        return $fake;
+    }
+
+    private function bindUntouchableClient(): void
+    {
+        $client = $this->createMock(LogElasticsearchClientInterface::class);
+        $client->expects($this->never())->method($this->anything());
+        $this->app->instance(LogElasticsearchClientInterface::class, $client);
+    }
+
+    private function answerConnectionQuestions(): PendingCommand
+    {
+        return $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
+            ->expectsChoice(self::CHECKLIST, ['activity'], self::FEATURE_CHOICES)
+            ->expectsQuestion('Elasticsearch URL', 'https://es.internal:9201')
+            ->expectsChoice(self::LOGIN, 'Username and password', self::LOGIN_CHOICES)
+            ->expectsQuestion('Elasticsearch username', 'elastic')
+            ->expectsQuestion('Elasticsearch password', 'p@ss w#rd');
+    }
+
+    /** @return array<string, string|null> */
+    private function env(string $file): array
+    {
+        return Dotenv::parse((string) file_get_contents($this->directory.'/'.$file));
+    }
+
+    private function skipWithoutEnvWriter(): void
+    {
+        if (! method_exists(Env::class, 'writeVariables')) {
+            $this->markTestSkipped('Env::writeVariables needs Laravel 12.15+');
+        }
+    }
+}

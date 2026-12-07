@@ -107,6 +107,15 @@ final class MetricsExclusions
             $patterns[] = $prefix.'/*';
         }
 
+        if ((bool) config('elastic_audit_mcp.enabled', false)) {
+            $mcp = trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/');
+
+            if ($mcp !== '') {
+                $patterns[] = $mcp;
+                $patterns[] = $mcp.'/*';
+            }
+        }
+
         return $patterns;
     }
 
