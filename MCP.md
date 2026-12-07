@@ -28,7 +28,7 @@ The server is optional and off by default. It never writes to your log indexes a
 
 ```bash
 composer require laravel/mcp
-php artisan vendor:publish --tag=elastic-audit   # optional: also publishes config/elastic_audit_mcp.php
+php artisan vendor:publish --tag=elastic-audit-mcp   # optional: publishes config/elastic_audit_mcp.php
 ```
 
 `laravel/mcp` is only suggested by Elastic Audit, so applications that do not use MCP never install it.
