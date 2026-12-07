@@ -93,6 +93,10 @@ Laravel auto-discovers the package service provider.
 php artisan vendor:publish --tag=elastic-audit
 ```
 
+`php artisan elastic-audit:install` does this per feature. To publish one feature by hand, use
+`elastic-audit-elasticsearch`, `elastic-audit-activity`, `elastic-audit-http`, `elastic-audit-metrics` or
+`elastic-audit-mcp` instead of `elastic-audit`.
+
 This publishes:
 
 ```text

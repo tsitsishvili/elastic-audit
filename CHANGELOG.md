@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `php artisan elastic-audit:install`: a guided installer that publishes config, writes `.env` and creates the lifecycle
+  policy and missing indexes for the chosen features. Per-feature publish tags `elastic-audit-elasticsearch`,
+  `elastic-audit-activity`, `elastic-audit-http`, `elastic-audit-metrics` and `elastic-audit-mcp`; `elastic-audit` still
+  publishes everything.
+- Optional read-only MCP server (`laravel/mcp`, off by default) for Claude, ChatGPT and other assistants, with the tools
+  `search_activity`, `search_http_logs`, `get_event`, `explain_trace` and `list_filter_values`; `search_activity` also filters by `request_id`. Access is decided per
+  source by `ElasticAuditMcp::auth()`, separately from `Dashboard::auth()`, and is limited to the `local` environment
+  until a callback is registered. Every tool call is audited as `elastic_audit.mcp.tool_called`, and
+  `elastic-audit:health` checks the route. See [MCP.md](MCP.md).
+
 ## [6.0.0] - 2026-12-05
 
 These changes close gaps in what the package stores and how it connects. Several defaults change, so this is a major

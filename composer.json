@@ -36,9 +36,11 @@
         "larastan/larastan": "^3.10",
         "laravel/pint": "^1.29",
         "orchestra/testbench": "^10.0 || ^11.0",
-        "phpunit/phpunit": "^10.0 || ^11.0 || ^12.0"
+        "phpunit/phpunit": "^10.0 || ^11.0 || ^12.0",
+        "laravel/mcp": "^1.3"
     },
     "suggest": {
+        "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs.",
         "ext-excimer": "Recommended low-overhead sampling profiler for continuous production profiles.",
         "ext-xhprof": "Optional instrumentation profiler for detailed, opt-in PHP call profiles."
     },

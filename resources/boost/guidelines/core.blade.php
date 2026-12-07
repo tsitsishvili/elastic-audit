@@ -3,6 +3,8 @@
 Elastic Audit records third-party HTTP traffic and actor/model activity in a dedicated Elasticsearch cluster. HTTP
 logs and activity logs are independent subsystems with separate configuration, queues, indexes, and dashboards.
 
+- Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
+  `--no-interaction`).
 - Inspect `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`, and
   `config/log_elasticsearch.php` before changing an integration. Never edit the package files under `vendor/`.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
@@ -51,6 +53,10 @@ logs and activity logs are independent subsystems with separate configuration, q
 - After infrastructure or configuration changes, run `php artisan elastic-audit:health`; add `--json` for deployment
   automation. Use `--all` only when aliases for disabled subsystems have also been provisioned and should be checked.
   Install the lifecycle policy before creating HTTP, activity, or enabled metrics indexes on a fresh environment.
+- The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
+  `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
+  a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
+  never enable `include_http_bodies` without being asked. See `MCP.md`.
 - Finite `retentionDays` values must be `1`–`32767`; use `retainForever: true` for a permanent event and never pass both.
   Permanent documents are ignored by prune commands, but permanent storage also requires
   `log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes independently.
