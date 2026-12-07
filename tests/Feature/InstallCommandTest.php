@@ -236,14 +236,15 @@ class InstallCommandTest extends TestCase
 
     public function test_malformed_env_is_left_alone_and_the_lines_are_printed(): void
     {
-        file_put_contents($this->directory.'/.env', "APP_NAME=\"unterminated\n");
+        // phpdotenv below 5.8 skips an unterminated quote, but every version rejects a name with a space.
+        file_put_contents($this->directory.'/.env', "APP NAME=x\n");
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
             ->expectsOutputToContain('could not be parsed')
             ->expectsOutputToContain('HTTP_LOGS_ENABLED=true')
             ->assertSuccessful();
 
-        $this->assertSame("APP_NAME=\"unterminated\n", file_get_contents($this->directory.'/.env'));
+        $this->assertSame("APP NAME=x\n", file_get_contents($this->directory.'/.env'));
     }
 
     public function test_default_app_name_warns(): void
