@@ -421,6 +421,35 @@ abstract class HttpLogStoreContractTest extends TestCase
             '2026-12-16T10:00:00.000+00:00' => 2,
             '2026-12-16T11:00:00.000+00:00' => 0,
         ], $this->bucketCounts($overview));
+
+        foreach ([$overview->buckets[0], $overview->buckets[2]] as $empty) {
+            $this->assertSame([], $empty->statusClasses);
+            $this->assertNull($empty->latencyAvgMs);
+            $this->assertNull($empty->latencyP95Ms);
+        }
+    }
+
+    #[Group('overview')]
+    public function test_a_date_only_to_ends_the_zero_filled_window_at_the_start_of_that_day(): void
+    {
+        // Elasticsearch reads `extended_bounds` without rounding `to` up, so the filled window stops at 00:00 even
+        // though the filter keeps the whole day. Buckets with rows after it are still there.
+        $this->writeAll(LogDataFactory::http(['timestamp' => '2026-12-16T02:15:00.000Z']));
+
+        $overview = $this->store()->overview([
+            'from'     => '2026-12-15T22:00',
+            'to'       => '2026-12-16',
+            'timezone' => 'UTC',
+            'interval' => '1h',
+        ]);
+
+        $this->assertSame([
+            '2026-12-15T22:00:00.000+00:00' => 0,
+            '2026-12-15T23:00:00.000+00:00' => 0,
+            '2026-12-16T00:00:00.000+00:00' => 0,
+            '2026-12-16T01:00:00.000+00:00' => 0,
+            '2026-12-16T02:00:00.000+00:00' => 1,
+        ], $this->bucketCounts($overview));
     }
 
     #[Group('overview')]
