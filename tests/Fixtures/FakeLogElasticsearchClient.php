@@ -39,16 +39,23 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
     /** @var list<array<string, mixed>> Responses returned from deleteByQuery(), in order. */
     public array $deleteResponses = [];
 
+    /** @var list<string> Name of every client method called, in order. */
+    public array $calls = [];
+
     /** Optional resolver to return different responses per call. */
     public ?Closure $searchResolver = null;
 
     public function ping(): bool
     {
+        $this->calls[] = __FUNCTION__;
+
         return true;
     }
 
     public function search(array $params): array
     {
+        $this->calls[] = __FUNCTION__;
+
         $this->searchCalls[] = $params;
 
         if ($this->searchResolver !== null) {
@@ -65,16 +72,22 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function index(array $params): void
     {
+        $this->calls[] = __FUNCTION__;
+
         $this->indexed[] = $params;
     }
 
     public function bulk(array $params): void
     {
+        $this->calls[] = __FUNCTION__;
+
         $this->bulks[] = $params;
     }
 
     public function deleteByQuery(array $params): array
     {
+        $this->calls[] = __FUNCTION__;
+
         $this->deleteCalls[] = $params;
 
         return array_shift($this->deleteResponses) ?? [];
@@ -82,20 +95,32 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function createIndex(array $params): array
     {
+        $this->calls[] = __FUNCTION__;
+
         return [];
     }
 
-    public function putIndexTemplate(string $name, array $template): void {}
+    public function putIndexTemplate(string $name, array $template): void
+    {
+        $this->calls[] = __FUNCTION__;
+    }
 
     public function existsIndex(string $index): bool
     {
+        $this->calls[] = __FUNCTION__;
+
         return true;
     }
 
-    public function putAlias(string $index, string $name, array $params = []): void {}
+    public function putAlias(string $index, string $name, array $params = []): void
+    {
+        $this->calls[] = __FUNCTION__;
+    }
 
     public function existsAlias(string $name): bool
     {
+        $this->calls[] = __FUNCTION__;
+
         return true;
     }
 
@@ -105,6 +130,8 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
      */
     public function getAlias(string $name): array
     {
+        $this->calls[] = __FUNCTION__;
+
         $baseName = str_ends_with($name, '_write') ? substr($name, 0, -6) : $name;
 
         return [
@@ -118,6 +145,8 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function getMapping(string $index): array
     {
+        $this->calls[] = __FUNCTION__;
+
         return [
             $index => [
                 'mappings' => $this->mappingFor($index),
@@ -127,6 +156,8 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function getIndexTemplate(string $name): array
     {
+        $this->calls[] = __FUNCTION__;
+
         return [
             'index_templates' => [[
                 'name'           => $name,
@@ -139,12 +170,20 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
         ];
     }
 
-    public function updateAliases(array $actions): void {}
+    public function updateAliases(array $actions): void
+    {
+        $this->calls[] = __FUNCTION__;
+    }
 
-    public function putLifecyclePolicy(string $name, array $policy): void {}
+    public function putLifecyclePolicy(string $name, array $policy): void
+    {
+        $this->calls[] = __FUNCTION__;
+    }
 
     public function rollover(string $alias, array $conditions, ?string $newIndex = null): array
     {
+        $this->calls[] = __FUNCTION__;
+
         return [];
     }
 

@@ -32,7 +32,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertSuccessful()
-            ->expectsOutputToContain('Nothing to prune');
+            ->expectsOutputToContain('Deleted 0 records.');
     }
 
     public function test_calls_delete_by_query_for_each_retention_day(): void
@@ -68,7 +68,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertSuccessful()
-            ->expectsOutputToContain('Deleted 5 documents');
+            ->expectsOutputToContain('Deleted 5 records.');
     }
 
     public function test_returns_failure_when_search_fails(): void
@@ -79,7 +79,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to fetch retention_days values');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 
     public function test_rejects_unsafe_retention_values_already_present_in_elasticsearch(): void
@@ -95,7 +95,7 @@ class PruneHttpLogCommandTest extends TestCase
         $this->esClient->expects($this->never())->method('deleteByQuery');
 
         $this->artisan('http-logs:prune')
-            ->expectsOutputToContain('Failed to fetch retention_days values')
+            ->expectsOutputToContain('Failed to prune HTTP logs:')
             ->assertFailed();
     }
 
@@ -112,7 +112,7 @@ class PruneHttpLogCommandTest extends TestCase
         $this->esClient->expects($this->never())->method('deleteByQuery');
 
         $this->artisan('http-logs:prune')
-            ->expectsOutputToContain('Failed to fetch retention_days values')
+            ->expectsOutputToContain('Failed to prune HTTP logs:')
             ->assertFailed();
     }
 
@@ -129,7 +129,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 
     public function test_returns_failure_when_retention_search_is_partial(): void
@@ -143,7 +143,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to fetch retention_days values');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -161,7 +161,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -179,7 +179,7 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -197,6 +197,6 @@ class PruneHttpLogCommandTest extends TestCase
 
         $this->artisan('http-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune HTTP logs:');
     }
 }
