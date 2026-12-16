@@ -8,8 +8,8 @@
 stored.**
 
 Logging an API call usually means logging everything in it: the bearer token, the card number, the customer's email.
-Elastic Audit records those calls, and the webhooks you receive, in your own Elasticsearch, and redacts what should
-never be kept before the log is even queued.
+Elastic Audit records those calls, and the webhooks you receive, in your own Elasticsearch or database, and redacts
+what should never be kept before the log is even queued.
 
 ![A payment request as the application sent it, and the same request as Elastic Audit stored it](art/redaction.png)
 
@@ -21,8 +21,10 @@ never be kept before the log is even queued.
   `billingEmail`, `card[number]` and `otp_code` never reach the queue or the index. See
   [Redaction Notes](AUDIT_LOGS.md#redaction-notes).
 - **An activity trail.** Who changed what, with old and new values, from Eloquent models or your own domain events.
+- **Elasticsearch or a database.** Each kind of log goes to Elasticsearch or to MySQL, MariaDB, PostgreSQL or SQLite.
+  See [Storage drivers](#storage-drivers).
 - **Traces and performance, optional.** One timeline for a request, its queries, outbound calls and queue jobs, plus
-  transactions, spans and PHP profiles. See the [Metrics Guide](METRICS.md).
+  transactions, spans and PHP profiles, stored in Elasticsearch. See the [Metrics Guide](METRICS.md).
 - **Dashboards included.** Served by the package itself, behind your own authorization callback.
 
 Capture runs through encrypted queue jobs, and a failure to log never breaks the request being logged.
@@ -52,12 +54,13 @@ $response = HttpLog::make(
 
 ## Is it for you?
 
-It fits when your application calls payment, shipping, messaging or similar APIs, you need to answer "what exactly did
-we send, and what came back?" weeks later, and you already run Elasticsearch or are willing to.
+It fits when your application calls payment, shipping, messaging or similar APIs, and you need to answer "what exactly
+did we send, and what came back?" weeks later.
 
 Know these before you install:
 
-- **It needs Elasticsearch** (8 or 9) and a queue worker. There is no database driver.
+- **It needs a queue worker and a place to store logs:** Elasticsearch 8 or 9, or a MySQL 8+, MariaDB 10.6+,
+  PostgreSQL 13+ or SQLite 3.35+ database. Performance monitoring needs Elasticsearch.
 - **Redaction works by field name.** A secret inside free text, or under a key that does not look sensitive, is stored
   as it is. Add your own names with `redaction.block`. Bodies that are not JSON or form data are not stored at all by
   default, only a keyed hash of them.
@@ -66,29 +69,64 @@ Know these before you install:
 
 ## How it is organised
 
-The package has two independent subsystems that share one Elasticsearch connection:
+The package has two independent subsystems, each stored by the driver you choose for it:
 
 - **Audit logs / HTTP logs** — outgoing third-party requests and incoming callbacks through the `HttpLog` facade and
   HTTP middleware.
 - **Activity logs** — actor actions and Eloquent model changes through the `ActivityLog` facade and
   `ActivityLoggable` trait.
 
-Each subsystem has its own config, Elasticsearch index/aliases, queue, console commands, and optional dashboard, so an
-application can enable only what it needs. Both document types include the configured application identity and a
-snapshotted execution origin (HTTP route/controller, queue job, scheduled task, Artisan command, or an explicit
-manual origin).
+Each subsystem has its own config, storage driver (an Elasticsearch index and aliases, or a database table), queue,
+console commands, and optional dashboard, so an application can enable only what it needs. Both record types include
+the configured application identity and a snapshotted execution origin (HTTP route/controller, queue job, scheduled
+task, Artisan command, or an explicit manual origin).
 
 Optional [application performance monitoring](METRICS.md) automatically captures transactions and spans for inbound
 HTTP, SQL, queues, commands, scheduled tasks, outbound Laravel HTTP, Redis, cache, mail, and notifications. Searchable
 timings use a dedicated metrics index; sampled Excimer/XHProf call stacks use a separate profiles index. A built-in
 performance dashboard links transactions, traces, and profiles. The subsystem is disabled by default and excludes
-request bodies, SQL bindings, query strings, message content, cache keys, Redis arguments, and error messages.
+request bodies, SQL bindings, query strings, message content, cache keys, Redis arguments, and error messages. It is
+part of the Elasticsearch driver and needs Elasticsearch, whichever driver the logs use.
+
+## Storage drivers
+
+HTTP logs and activity logs are written through a storage driver, chosen per subsystem:
+
+| Driver          | Package                            | Stores logs in                                             |
+|-----------------|------------------------------------|------------------------------------------------------------|
+| `elasticsearch` | `tsitsishvili/audit-elasticsearch` | Elasticsearch 8 or 9, with a lifecycle policy and rollover |
+| `database`      | `tsitsishvili/audit-database`      | MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+    |
+
+`tsitsishvili/elastic-audit` includes both. Each subsystem reads its own setting, and both default to `elasticsearch`:
+
+```dotenv
+HTTP_LOGS_DRIVER=database
+ACTIVITY_LOGS_DRIVER=elasticsearch
+```
+
+Capture, redaction, queued writes, the HTTP and activity dashboards and the MCP tools work the same with either
+driver. To choose:
+
+- **Elasticsearch is recommended for high volume**, and it is the only store for performance monitoring: metrics,
+  profiles and the trace page.
+- **The database driver** suits applications that do not run an Elasticsearch cluster and log a moderate volume.
+  Point `AUDIT_DB_CONNECTION` at a dedicated connection from `config/database.php`, so audit writes never share the
+  application's transactions or load. Without it, the tables are created on the default connection. SQLite is for
+  tests and small apps.
+- **A database has no lifecycle policy.** Schedule `http-logs:prune` and `activity-logs:prune` daily on the database
+  driver, or expired rows are never deleted.
+
+The database driver differs from Elasticsearch in a few details, such as filters that ignore case under MySQL's
+default collation. See
+[Database Storage](AUDIT_LOGS.md#database-storage). Records are never moved between stores: switching a subsystem to
+another driver starts it on an empty store.
 
 ## Guides
 
-- [Audit Logs Guide](AUDIT_LOGS.md) — third-party HTTP request/callback logging, redaction, sampling, dashboards, and
-  Elasticsearch queries.
+- [Audit Logs Guide](AUDIT_LOGS.md) — third-party HTTP request/callback logging, redaction, sampling, dashboards,
+  database storage, and Elasticsearch queries.
   - [Installation](AUDIT_LOGS.md#installation) · [Configuration reference](AUDIT_LOGS.md#configuration-reference) ·
+    [Database storage](AUDIT_LOGS.md#database-storage) ·
     [Logging outgoing requests](AUDIT_LOGS.md#logging-outgoing-requests) ·
     [Logging incoming callbacks](AUDIT_LOGS.md#logging-incoming-callbacks) · [Dashboard](AUDIT_LOGS.md#dashboard) ·
     [Troubleshooting](AUDIT_LOGS.md#troubleshooting)
@@ -98,7 +136,7 @@ request bodies, SQL bindings, query strings, message content, cache keys, Redis 
     [Automatic model logging](ACTIVITY_LOGS.md#automatic-model-logging-the-activityloggable-trait) ·
     [Dashboard](ACTIVITY_LOGS.md#activity-dashboard)
 - [Metrics Guide](METRICS.md) — transactions/spans, W3C propagation, Excimer-first profiling, performance dashboard,
-  security, separate metrics/profile indices, queues, and retention.
+  security, separate metrics/profile indices, queues, and retention. Needs Elasticsearch.
 - [MCP Server Guide](MCP.md) — optional read-only MCP server that lets Claude, ChatGPT and other assistants query the
   audit trail, with per-source access control, OAuth setup and a record of every tool call.
 - [Agent Guide](AGENTS.md) — condensed rules, examples, and safety invariants for AI coding agents integrating the
@@ -113,17 +151,38 @@ where your agreement with that vendor covers audit data. See the [MCP guide](MCP
 
 ## Quick Start
 
+Require the package for the storage you want, then run the installer:
+
 ```bash
-composer require tsitsishvili/elastic-audit:^6.0
+composer require tsitsishvili/elastic-audit:^7.0       # everything: both drivers and performance monitoring
+composer require tsitsishvili/audit-elasticsearch:^7.0 # Elasticsearch driver and performance monitoring
+composer require tsitsishvili/audit-database:^7.0      # database driver only, without the Elasticsearch client
+
 php artisan elastic-audit:install
 ```
 
+The two driver packages require `tsitsishvili/audit-core`, which holds capture, redaction, the queued jobs, the
+dashboards and the MCP server. `tsitsishvili/elastic-audit` contains all three. The split packages are read-only copies
+of this repository's `packages/*` folders and share its version numbers.
+
 The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
-already on. Skip it with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a non-interactive run
-needs one of them. It publishes the config files and enum stubs, writes `.env` and `.env.example`, and, unless you pass
-`--no-elasticsearch`, creates the lifecycle policy and the missing indexes. It never overwrites an existing config file
-and never rolls an existing index over. Running it again adds features, and unticking one switches it off (config,
-indexes and data are kept). It ends with what is left to do: the queue worker, dashboard and MCP authorisation.
+already on. Metrics and profiles are offered only when the Elasticsearch driver is installed. Skip the checklist with
+`--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a non-interactive run needs one of them. When
+both drivers are installed, it asks where HTTP logs and where activity logs should be stored. `--http-driver=` and
+`--activity-driver=` (`elasticsearch` or `database`) answer without asking, and a non-interactive re-run keeps the
+driver the application already uses.
+
+It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
+`ACTIVITY_LOGS_DRIVER`. Then each driver in use sets up its storage:
+
+- **Elasticsearch:** unless you pass `--no-elasticsearch`, it creates the lifecycle policy and the missing indexes. It
+  never rolls an existing index over.
+- **Database:** it publishes `config/audit_database.php` and the migrations, and asks before running
+  `php artisan migrate`. A non-interactive run lists the command instead.
+
+It never overwrites an existing config file, and a re-run never publishes a migration twice. Running it again adds
+features, and unticking one switches it off (config, indexes, tables and data are kept). It ends with what is left to
+do: storage commands it did not run, the queue worker, dashboard and MCP authorisation.
 
 ### Manual setup
 
@@ -134,13 +193,16 @@ indexes and data are kept). It ends with what is left to do: the queue worker, d
     ```
 
    To publish one feature, use `elastic-audit-elasticsearch`, `elastic-audit-activity`, `elastic-audit-http`,
-   `elastic-audit-metrics` or `elastic-audit-mcp`.
+   `elastic-audit-metrics` or `elastic-audit-mcp`. The Elasticsearch and metrics tags exist only when the
+   Elasticsearch driver is installed.
 
-2. Give every application a stable, unique `APP_NAME`, configure Elasticsearch, and enable the subsystem you need in
-   `.env`
+2. Give every application a stable, unique `APP_NAME`, enable the subsystem you need, and set its driver in `.env`
    (see [Environment Variables](AUDIT_LOGS.md#environment-variables) and
-   [Register Application Enums](AUDIT_LOGS.md#register-application-enums)).
-3. Install the lifecycle policy, then create the Elasticsearch indices and aliases
+   [Register Application Enums](AUDIT_LOGS.md#register-application-enums)). Activity logs are on by default, so on a
+   database-only install set `ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
+3. Set up the storage of each driver in use.
+
+   **Elasticsearch:** configure the connection, install the lifecycle policy, then create the indices and aliases
    ([HTTP](AUDIT_LOGS.md#create-elasticsearch-index) · [Activity](ACTIVITY_LOGS.md#create-the-activity-index)):
 
     ```bash
@@ -149,6 +211,14 @@ indexes and data are kept). It ends with what is left to do: the queue worker, d
     php artisan activity-logs:create-index          # when activity logs are enabled
     php artisan elastic-audit:metrics:create-index  # when metrics are enabled
     php artisan elastic-audit:profiles:create-index # when profiles are enabled
+    ```
+
+   **Database:** publish the config and migrations, run them, and schedule the prune commands daily
+   (see [Database Storage](AUDIT_LOGS.md#database-storage)):
+
+    ```bash
+    php artisan vendor:publish --tag=elastic-audit-database
+    php artisan migrate
     ```
 
 4. Run a queue worker for the configured logs queue (see [Queues](AUDIT_LOGS.md#queues)):
@@ -167,8 +237,10 @@ query listener for activity auditing. Enabling application metrics does observe 
 measurements are not an audit trail and do not infer model changes.
 
 Permanent retention is supported independently for documents and indexes. Use a subsystem's `retain_forever` setting
-or a context's `retainForever: true` for documents, and disable `log_elasticsearch.lifecycle.delete_enabled` to keep
-rolled-over indexes. See [Lifecycle, Rollover, and Health](AUDIT_LOGS.md#lifecycle-rollover-and-health).
+or a context's `retainForever: true` for documents, and on Elasticsearch disable
+`log_elasticsearch.lifecycle.delete_enabled` to keep rolled-over indexes. See
+[Lifecycle, Rollover, and Health](AUDIT_LOGS.md#lifecycle-rollover-and-health). On the database driver a permanent
+record has no expiry, and the prune commands never delete it.
 
 HTTP capture is bounded to 1 MB by default; larger bodies are headers-only, and bodies that cannot be key-redacted
 (such as XML or plain text) default to hash-only metadata. Successful incoming callbacks are queued after the response
@@ -179,17 +251,21 @@ moving an existing installation to this release line.
 
 - PHP `^8.2`
 - Laravel `^12.0 || ^13.0`
-- Elasticsearch PHP client `^8.5 || ^9.0`
-- A queue worker, because audit logs and enabled metrics are indexed through queued jobs
+- For the Elasticsearch driver: Elasticsearch 8 or 9, through its PHP client `^8.5 || ^9.0`, which the driver installs
+- For the database driver: MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+
+- A queue worker, because audit logs and enabled metrics are written through queued jobs
 
-Continuous profiles additionally require `ext-excimer` (recommended) or `ext-xhprof`; metrics and tracing work without
-either profiling extension.
+Metrics and profiles need the Elasticsearch driver. Continuous profiles additionally require `ext-excimer`
+(recommended) or `ext-xhprof`; metrics and tracing work without either profiling extension.
 
 ## AI Agents
 
-Elastic Audit ships package-owned agent resources that teach coding agents how to configure the package, use its HTTP
-and activity APIs, preserve trusted audit metadata, apply redaction, and verify queued logging without a live
-Elasticsearch cluster. They work with or without [Laravel Boost](https://laravel.com/docs/boost).
+Elastic Audit ships package-owned agent resources that teach coding agents how to configure the package, choose a
+storage driver, use its HTTP and activity APIs, preserve trusted audit metadata, apply redaction, and verify queued
+logging without a live Elasticsearch cluster or database. They work with or without
+[Laravel Boost](https://laravel.com/docs/boost).
+
+The resources ship in `tsitsishvili/elastic-audit` and, for the split packages, in `tsitsishvili/audit-core`.
 
 | Resource                                          | Purpose                                            |
 | ------------------------------------------------- | -------------------------------------------------- |
@@ -213,10 +289,13 @@ coding-agent files. If Boost was installed before Elastic Audit, pick up the new
 php artisan boost:update --discover
 ```
 
-Select `tsitsishvili/elastic-audit (guidelines, skills)` when prompted.
+Select `tsitsishvili/elastic-audit (guidelines, skills)` when prompted, or `tsitsishvili/audit-core` with the split
+packages.
 
-> Discovery requires `tsitsishvili/elastic-audit` to be a direct entry in the application's `composer.json`. Boost does
-> not scan transitive dependencies.
+> Discovery requires the package that ships the resources to be a direct entry in the application's `composer.json`:
+> `tsitsishvili/elastic-audit`, or `tsitsishvili/audit-core` with the split packages. Boost does not scan transitive
+> dependencies, so an application that requires only `tsitsishvili/audit-database` or
+> `tsitsishvili/audit-elasticsearch` also needs `composer require tsitsishvili/audit-core:^7.0`.
 
 ### Without Laravel Boost
 
@@ -224,6 +303,7 @@ Every agent resource is plain Markdown, so no tooling is required. Either point 
 
 ```
 vendor/tsitsishvili/elastic-audit/AGENTS.md
+vendor/tsitsishvili/audit-core/AGENTS.md     # with the split packages
 ```
 
 …or copy the resources into the application so they sit alongside its own agent configuration:
@@ -261,9 +341,10 @@ avoid `dev-main` in production:
 ```json
 {
   "require": {
-    "tsitsishvili/elastic-audit": "^6.0"
+    "tsitsishvili/elastic-audit": "^7.0"
   }
 }
 ```
 
-Breaking changes and the steps they need are in the [Upgrade Guide](UPGRADE.md).
+`tsitsishvili/audit-core`, `tsitsishvili/audit-elasticsearch` and `tsitsishvili/audit-database` are released together
+with the same version numbers. Breaking changes and the steps they need are in the [Upgrade Guide](UPGRADE.md).

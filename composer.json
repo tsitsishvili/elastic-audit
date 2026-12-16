@@ -1,10 +1,15 @@
 {
     "name": "tsitsishvili/elastic-audit",
-    "description": "Laravel audit logging and application performance monitoring for Elasticsearch, with redaction, queued indexing, traces, profiles, and dashboards.",
+    "description": "Laravel audit logging for third-party HTTP calls and model activity, stored in Elasticsearch or a database (MySQL, MariaDB, PostgreSQL, SQLite), with redaction, queued writes, dashboards, and application performance monitoring for Elasticsearch.",
     "type": "library",
     "keywords": [
         "laravel",
         "elasticsearch",
+        "database",
+        "mysql",
+        "mariadb",
+        "postgresql",
+        "sqlite",
         "audit",
         "audit-log",
         "audit-trail",

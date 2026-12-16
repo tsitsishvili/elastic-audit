@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-17
+
+HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is split into
+smaller packages. An application that keeps its logs in Elasticsearch upgrades without code or config changes; only
+customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md#upgrading-from-6x).
+
+### Breaking
+
+- The HTTP and activity overview views read summary objects from the storage driver instead of raw Elasticsearch
+  aggregations. Views published from 6.x show zeros and empty charts on those pages; republish them with
+  `php artisan vendor:publish --tag=elastic-audit-views --force`.
+- The performance dashboard's views are published by the Elasticsearch driver's service provider. A
+  `vendor:publish --provider` run for the core provider no longer includes them; `--tag=elastic-audit-views` still
+  publishes every view.
+- `elastic-audit:install --mcp` on its own no longer creates the lifecycle policy or reports health. Storage setup
+  runs only for activity logs, HTTP logs, metrics and profiles.
+
+### Added
+
+- A `database` storage driver for HTTP logs and activity logs, on MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ and SQLite
+  3.35+. It supports the same dashboards, filters, overview charts, MCP tools, retention and pruning, health checks and
+  installer as the Elasticsearch driver. Records are stored whole in a `document` column, with the filter fields copied
+  into indexed columns. Writes stay queued and are idempotent by `event_id`. See
+  [Database Storage](AUDIT_LOGS.md#database-storage), including how it differs from Elasticsearch.
+- Storage is chosen per subsystem with `HTTP_LOGS_DRIVER` / `http_logs.driver` and `ACTIVITY_LOGS_DRIVER` /
+  `activity_logs.driver` (`elasticsearch` or `database`, default `elasticsearch`).
+- `config/audit_database.php`: `connection` (`AUDIT_DB_CONNECTION`, the default connection when unset) and the table
+  names `tables.http_logs` (`audit_http_logs`) and `tables.activity_logs` (`audit_activity_logs`). Publish tags
+  `elastic-audit-database` (config and migrations), `audit-database-config` and `audit-database-migrations`.
+- Split packages, released with the same version numbers: `tsitsishvili/audit-core` (capture, redaction, queued jobs,
+  dashboards, MCP server, installer and health command), `tsitsishvili/audit-elasticsearch` (the Elasticsearch driver,
+  index management and performance monitoring) and `tsitsishvili/audit-database` (the database driver, without the
+  Elasticsearch client). `tsitsishvili/elastic-audit` contains all three. Every class keeps its name and namespace.
+- `elastic-audit:install` asks where HTTP logs and activity logs should be stored when both drivers are installed, and
+  takes `--http-driver=` and `--activity-driver=`. A non-interactive re-run keeps the configured driver. For the
+  database it publishes the config and migrations, never twice, and asks before running `php artisan migrate`; a
+  non-interactive run lists the command instead, and a failed migration exits 1 and still lists what is left. Metrics
+  and profiles are offered only when the Elasticsearch driver is installed.
+- `elastic-audit:health` checks each enabled subsystem's driver: that an installed package provides it, then the store.
+  On the database driver it checks the connection, the tables and their columns, and reminds you to schedule pruning.
+- Storage contracts `HttpLogStore` and `ActivityLogStore` and a driver registry (`AuditStores::extend()`), so another
+  package can add a driver.
+
+### Changed
+
+- `http-logs:prune` and `activity-logs:prune` prune through the configured driver and print one `Deleted N records.`
+  line. On the database driver they delete expired rows in batches of 1,000 and never touch rows kept forever.
+- `http-logs:create-index`, `activity-logs:create-index`, `http-logs:rollover` and `activity-logs:rollover` print that
+  there is no Elasticsearch index and exit 0 when their subsystem uses another driver. `elastic-audit:lifecycle-policy`
+  does the same when no enabled subsystem stores logs in Elasticsearch and metrics are off.
+- The HTTP and activity dashboards' error reads "Failed to query the audit log store. Check the application log for
+  details." The performance dashboard keeps its Elasticsearch wording.
+- The MCP tools read through the configured drivers. `explain_trace` includes timed spans only when the Elasticsearch
+  driver is installed and metrics are on, and otherwise answers from HTTP and activity rows.
+- The trace page shows HTTP and activity rows from whichever driver stores them.
+
 ## [6.1.0] - 2026-12-07
 
 This minor release adds a guided installer and an optional MCP server. No default, stored value or mapping changes; see

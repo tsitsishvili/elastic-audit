@@ -1,32 +1,52 @@
 # Elastic Audit — Agent Guide
 
-Guidance for AI coding agents integrating `tsitsishvili/elastic-audit` into a **consuming Laravel application**.
-This file ships inside the Composer distribution, so it is readable at
-`vendor/tsitsishvili/elastic-audit/AGENTS.md` without any extra tooling.
+Guidance for AI coding agents integrating Elastic Audit into a **consuming Laravel application**. This file ships
+inside the Composer distribution, so it is readable without any extra tooling at
+`vendor/tsitsishvili/elastic-audit/AGENTS.md`, or at `vendor/tsitsishvili/audit-core/AGENTS.md` when the application
+installs the split packages (`tsitsishvili/audit-database` or `tsitsishvili/audit-elasticsearch`).
 
 If the application uses [Laravel Boost](https://laravel.com/docs/boost), the same guidance is delivered automatically —
-see [With Laravel Boost](README.md#with-laravel-boost). This file is the equivalent for applications that do not use
-Boost.
+see [With Laravel Boost](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md#with-laravel-boost). This
+file is the equivalent for applications that do not use Boost.
 
 ## What this package does
 
-Elastic Audit records third-party HTTP traffic and actor/model activity in a dedicated Elasticsearch cluster. It has
-two independent audit subsystems plus optional application performance metrics that share one Elasticsearch connection:
+Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch or a database. It has two
+independent audit subsystems, each with its own storage driver, plus optional application performance metrics that
+need Elasticsearch:
 
-| Subsystem       | Entry points                                   | Config                             |
-| --------------- | ---------------------------------------------- | ---------------------------------- |
-| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             |
-| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         |
-| Metrics         | Automatic transactions, spans, and profiles   | `config/elastic_audit_metrics.php` |
+| Subsystem       | Entry points                                   | Config                             | Storage                                 |
+| --------------- | ---------------------------------------------- | ---------------------------------- | --------------------------------------- |
+| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch` or `database` |
+| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch` or `database` |
+| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | Elasticsearch only                      |
 
-All use the shared connection from `config/log_elasticsearch.php`. Enable only the subsystem the task needs.
+The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
+and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` contains both drivers;
+`tsitsishvili/audit-elasticsearch` and `tsitsishvili/audit-database` contain one each, on top of
+`tsitsishvili/audit-core`. Enable only the subsystem the task needs.
 
 ## Rules
 
 - Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
-  `--no-interaction`) instead of publishing and creating indexes by hand.
-- Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`, and
-  `config/log_elasticsearch.php` before changing an integration. **Never edit files under `vendor/`.**
+  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when both drivers are installed) instead of
+  publishing, migrating and creating indexes by hand.
+- Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
+  `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
+  **Never edit files under `vendor/`.**
+- Check `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`, both `elasticsearch`
+  by default) before touching storage. When choosing: use Elasticsearch for high volume and whenever metrics, profiles
+  or the trace page are wanted; use the database driver when the application has no Elasticsearch cluster and a moderate
+  volume, with `AUDIT_DB_CONNECTION` naming a dedicated connection so audit writes never share the application's
+  transactions or load. **Never change the driver of a subsystem that already holds logs unless asked:** records are
+  not moved between stores. Activity logs are on by default, so a database-only install sets
+  `ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
+- On the database driver, publish the migrations once (`--tag=elastic-audit-database`) and run `php artisan migrate`;
+  publishing them again adds duplicate migration files. **Schedule `http-logs:prune` and `activity-logs:prune` daily on
+  the database driver:** a database has no lifecycle policy, so nothing else deletes expired rows.
+- **Metrics, profiles and the trace page need the Elasticsearch package** (`tsitsishvili/elastic-audit` or
+  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use. A database-only install has none of them; find
+  related rows there with the `request_id` and `trace_id` filters.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent configuration and single-request verbs stay available.
   Do not use Laravel `pool()` / `batch()` for audited calls: they create separate pending requests without the package
@@ -46,11 +66,11 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
   `deleted` / `force_deleted`. Do not list a secret attribute in `$activityLogOnly`: that opts it back in.
 - Raw SQL and query-builder writes bypass `ActivityLoggable`. Call `ActivityLog::record(...)` explicitly with meaningful
   changes after those writes; do not infer an audit trail from `DB::listen()` SQL text.
-- HTTP `userId` and activity `actorId` accept integers, strings, UUIDs, or null. The package indexes non-null ids as
-  keyword strings; preserve the application's real identifier instead of coercing UUIDs or string ids to integers.
+- HTTP `userId` and activity `actorId` accept integers, strings, UUIDs, or null. The package stores non-null ids as
+  strings; preserve the application's real identifier instead of coercing UUIDs or string ids to integers.
 - Logging dispatches queued jobs. Keep a worker running for the configured queues, and use `Bus::fake()` when asserting
-  dispatch in tests — unit tests must not require a live Elasticsearch cluster. The jobs are encrypted, so dispatching
-  processes and workers must share `APP_KEY`.
+  dispatch in tests — unit tests must not require a live Elasticsearch cluster or audit database. The jobs are
+  encrypted, so dispatching processes and workers must share `APP_KEY`.
 - Metrics are disabled by default. When enabled they automatically observe HTTP, completed queries, queue publish/run,
   commands, scheduled tasks, Redis, cache, mail, and notifications as transactions/spans. Sampled PHP profiles require
   `ext-excimer` (recommended) or modern `ext-xhprof` and use a separate profiles index. Keep both configured queues
@@ -73,17 +93,19 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
   `body_capture_max_bytes` (default 1 MB) are captured headers-only.
 - Default document retention comes from each subsystem's `retention_days` (both 360) / `retain_forever` config. Pass
   `retentionDays` for a finite override or `retainForever: true` for a permanent individual event; never pass both.
-  Permanent documents have a null `retention_days` and are ignored by prune commands. ILM independently deletes whole
-  indexes, so permanent storage also requires `log_elasticsearch.lifecycle.delete_enabled=false` and an updated policy.
-  Finite values must be `1`–`32767`.
+  Permanent documents have a null `retention_days` and are ignored by prune commands. On Elasticsearch, ILM
+  independently deletes whole indexes, so permanent storage also requires
+  `log_elasticsearch.lifecycle.delete_enabled=false` and an updated policy. Finite values must be `1`–`32767`.
 - The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
   a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
-  never enable `include_http_bodies` without being asked. See `MCP.md`.
-- After infrastructure or config changes, run `php artisan elastic-audit:health`. Add `--json` for deployment
-  automation. Use `--all` only when aliases for
-  disabled subsystems have also been provisioned and should be checked. Install the lifecycle policy before creating
-  indexes on a fresh environment.
+  never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
+  spans only when metrics are on. See [MCP.md](https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md).
+- After infrastructure or config changes, run `php artisan elastic-audit:health`. It checks the configured driver of
+  each subsystem: the Elasticsearch connection, aliases and mappings, or the database connection, tables and columns.
+  Add `--json` for deployment automation. Use `--all` only when aliases or tables for disabled subsystems have also
+  been provisioned and should be checked. On Elasticsearch, install the lifecycle policy before creating indexes on a
+  fresh environment.
 
 ## Log an outgoing provider request
 
@@ -157,6 +179,8 @@ not produce audit records.
 
 ## Set up a fresh environment
 
+With the Elasticsearch driver:
+
 ```bash
 php artisan vendor:publish --tag=elastic-audit   # config + enum stubs
 php artisan elastic-audit:lifecycle-policy       # install first
@@ -167,7 +191,23 @@ php artisan elastic-audit:profiles:create-index  # only if profiles are enabled
 php artisan elastic-audit:health
 ```
 
-Capture dispatches jobs rather than indexing synchronously, so keep a worker running for `HTTP_LOGS_QUEUE`,
+With the database driver (`HTTP_LOGS_DRIVER=database`, `ACTIVITY_LOGS_DRIVER=database`):
+
+```bash
+php artisan vendor:publish --tag=elastic-audit            # config + enum stubs
+php artisan vendor:publish --tag=elastic-audit-database   # config/audit_database.php + migrations, once
+php artisan migrate
+php artisan elastic-audit:health
+```
+
+Then schedule the prune commands daily in the application:
+
+```php
+Schedule::command('http-logs:prune')->daily();
+Schedule::command('activity-logs:prune')->daily();
+```
+
+Capture dispatches jobs rather than writing synchronously, so keep a worker running for `HTTP_LOGS_QUEUE`,
 `ACTIVITY_LOGS_QUEUE`, `ELASTIC_AUDIT_METRICS_QUEUE`, and `ELASTIC_AUDIT_PROFILES_QUEUE` when the respective subsystems
 are enabled. Configure dashboard authorization with `Dashboard::auth(...)` before exposing any dashboard outside
 `local`.
@@ -176,16 +216,21 @@ are enabled. Configure dashboard authorization with `Dashboard::auth(...)` befor
 
 - Assert that disabled configurations are no-ops.
 - Use `Bus::fake()` and assert `LogHttpRequestJob`, `LogActivityJob`, `LogMetricBatchJob`, or `LogProfileJob` dispatch
-  instead of requiring Elasticsearch.
+  instead of requiring Elasticsearch or an audit database.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
 - Test callback attribute mapping, especially invalid or absent enum values. Direct middleware unit tests must invoke
   `terminate()` for successful callbacks; full Laravel HTTP tests do this through the kernel.
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
-- Run `php artisan elastic-audit:health` only where the logs cluster is reachable. Add `--all` only when provisioned
-  aliases for disabled subsystems should also be checked.
+- Run `php artisan elastic-audit:health` only where the configured store (the logs cluster or the audit database) is
+  reachable. Add `--all` only when provisioned aliases or tables for disabled subsystems should also be checked.
 
 ## Deeper reference
 
-- [Audit Logs Guide](AUDIT_LOGS.md) — configuration reference, redaction, sampling, dashboards, troubleshooting.
-- [Activity Logs Guide](ACTIVITY_LOGS.md) — activity config, manual logging, the `ActivityLoggable` trait, dashboard.
-- [README](README.md) — quick start and requirements.
+These guides live in the main repository:
+
+- [Audit Logs Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/AUDIT_LOGS.md) — configuration
+  reference, database storage, redaction, sampling, dashboards, troubleshooting.
+- [Activity Logs Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/ACTIVITY_LOGS.md) — activity config,
+  manual logging, the `ActivityLoggable` trait, dashboard.
+- [README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — storage drivers, quick start and
+  requirements.

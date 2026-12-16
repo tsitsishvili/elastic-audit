@@ -5,7 +5,9 @@ server, built on [`laravel/mcp`](https://laravel.com/docs/mcp). An authorised pe
 "what changed on order 4521 last week?" or "show me everything that happened in trace `4bf9…`" and get answers from the
 activity log, the HTTP log and the metrics traces.
 
-The server is optional and off by default. It never writes to your log indexes and has no tool that changes data.
+The server is optional and off by default. It never writes to your log store and has no tool that changes data. The
+tools work with every storage driver: they read HTTP and activity logs through the driver each subsystem uses, from
+Elasticsearch or a database. Metrics traces need the Elasticsearch driver with performance monitoring on.
 
 > **Read this before you enable it.** Whatever a tool returns is sent to the AI vendor behind the assistant the person
 > is using. See [Data leaves your application](#data-leaves-your-application).
@@ -69,7 +71,8 @@ ElasticAuditMcp::auth(function (Request $request, string $source): bool {
 How access is decided:
 
 - A source is available only if its subsystem is capturing (`activity_logs.enabled`, `http_logs.enabled`,
-  `elastic_audit_metrics.enabled`) **and** the callback allows it.
+  `elastic_audit_metrics.enabled`) **and** the callback allows it. Without the Elasticsearch driver there is no
+  `metrics` source.
 - Without a callback, only the `local` environment is allowed. Everywhere else the answer is no. There is no
   allow-by-default.
 - A callback that throws counts as a denial. It never turns into a server error.
@@ -173,7 +176,8 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 
 All tools are read-only. Dates are ISO-8601 strings (`2026-12-01` or `2026-12-01T09:30:00`). Times without an offset are read in the application timezone; include the offset (for example `Z`) to be exact. A bare `to` date covers
 the whole day, and `from` must not be after `to`. Filters are exact matches, and string filters are at most 200
-characters. `per_page` defaults to 25 and is at most 50; `page` starts at 1.
+characters. On the database driver, matching follows the database collation, which ignores case on MySQL and MariaDB
+by default (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). `per_page` defaults to 25 and is at most 50; `page` starts at 1.
 
 ### `search_activity`
 
@@ -208,6 +212,10 @@ Argument: `id` (required), a 32-character trace ID, a `traceparent` header value
 resolved to its trace first. Only the sources the person may read are queried; the rest are listed under `hidden`.
 If one source fails, the others are still returned and the failure is listed under `failed`.
 
+The timed spans come from performance monitoring, so the answer includes them only when the Elasticsearch driver is
+installed, metrics are enabled and the person may read `metrics`. Otherwise it returns the HTTP and activity rows alone,
+from whichever driver stores them.
+
 ### `list_filter_values`
 
 Sources: `activity`, `http`. The values that exist for the filters above (actions, actor types, entity types,
@@ -220,8 +228,8 @@ to avoid guessing names.
 - `explain_trace` returns at most 50 activity or HTTP rows per source and 200 spans. When it cuts, the source appears
   under `truncated` with the real total.
 - Strings in results are cut at 2,048 bytes and end with `…[truncated]`.
-- Errors from Elasticsearch come back as one generic message ("Elastic Audit could not read its log store. Try again
-  later."). The exception goes to the Laravel log, not to the assistant.
+- Errors from the log store, Elasticsearch or a database, come back as one generic message ("Elastic Audit could not
+  read its log store. Try again later."). The exception goes to the Laravel log, not to the assistant.
 
 ## Audit trail of MCP use
 
@@ -268,4 +276,5 @@ Two things to know:
 - **Only some tools appear.** That is intended: tools follow the sources the person may read.
 - **401 when connecting.** The `auth:api` guard is not backed by Passport (or Sanctum with the matching middleware), or
   the OAuth routes are missing from `routes/ai.php`.
-- **"Elastic Audit could not read its log store."** Elasticsearch failed. The cause is in the Laravel log.
+- **"Elastic Audit could not read its log store."** Elasticsearch or the audit database failed. The cause is in the
+  Laravel log; `php artisan elastic-audit:health` checks the configured drivers.

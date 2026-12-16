@@ -1,6 +1,6 @@
 ---
 name: elastic-audit-development
-description: Integrate and maintain Tsitsishvili Elastic Audit in Laravel applications, including outgoing and incoming HTTP logs, activity logging, redaction, Elasticsearch setup, queues, dashboards, tests, and troubleshooting. Use when adding or changing Elastic Audit configuration, provider clients, callback auditing, domain audit events, automatic model activity capture, or operational commands.
+description: Integrate and maintain Tsitsishvili Elastic Audit in Laravel applications, including outgoing and incoming HTTP logs, activity logging, redaction, Elasticsearch or database storage, queues, dashboards, tests, and troubleshooting. Use when adding or changing Elastic Audit configuration, storage drivers, provider clients, callback auditing, domain audit events, automatic model activity capture, or operational commands.
 ---
 
 # Elastic Audit Development
@@ -10,23 +10,32 @@ surrounding request behavior or exposing sensitive data.
 
 ## Inspect before editing
 
-1. Confirm `tsitsishvili/elastic-audit` is installed and inspect its version.
+1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/elastic-audit` (both storage drivers),
+   or the split packages `tsitsishvili/audit-database` / `tsitsishvili/audit-elasticsearch` on
+   `tsitsishvili/audit-core`.
 2. Read the consuming application's `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`,
-   `config/elastic_audit_metrics.php`, and `config/log_elasticsearch.php`. If package config has not been published and
-   the user wants a full setup, run:
+   `config/elastic_audit_metrics.php`, `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that
+   exist). If package config has not been published and the user wants a full setup, run:
 
    ```bash
    php artisan vendor:publish --tag=elastic-audit
    ```
 
+   `php artisan elastic-audit:install` (with `--no-interaction` and feature flags such as `--http`, plus
+   `--http-driver=` / `--activity-driver=` when both drivers are installed) also writes `.env` and sets up storage.
+
 3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package
    contracts; never guess provider, event-type, or entity-type cases.
 4. Decide whether the task concerns third-party HTTP traffic, actor/model activity, or both. Do not enable or configure
    an unrelated subsystem.
-5. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
+5. Check each subsystem's storage driver: `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`,
+   `ACTIVITY_LOGS_DRIVER`), `elasticsearch` by default or `database`. Never change the driver of a subsystem that
+   already holds logs unless asked: records are not moved between stores.
+6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
-6. Read `vendor/tsitsishvili/elastic-audit/AUDIT_LOGS.md` or `ACTIVITY_LOGS.md` when the task needs details beyond this
-   workflow. Do not edit files under `vendor/`.
+7. Read `vendor/tsitsishvili/elastic-audit/AUDIT_LOGS.md` or `ACTIVITY_LOGS.md` when the task needs details beyond this
+   workflow. The split packages do not ship these guides; read them at
+   https://github.com/tsitsishvili/elastic-audit instead. Do not edit files under `vendor/`.
 
 ## Log outgoing provider requests
 
@@ -62,7 +71,7 @@ $response = HttpLog::make(
 ```
 
 `userId` accepts `int|string|null`, including UUIDs. Keep the application's real identifier type; Elastic Audit
-normalizes every non-null id to a keyword string only when building the Elasticsearch document.
+normalizes every non-null id to a string only when building the stored record.
 
 Keep the provider call's existing exception and response handling. Logging queues a sanitized event and preserves the
 original request behavior.
@@ -127,7 +136,7 @@ in `$activityLogOnly` opts it back in, so do that only after review. `deleted` a
 stored row as `old` values.
 
 Activity `actorType` and `entityType` values are strings. If the application uses an enum for them, pass `->value`.
-`actorId` accepts `int|string|null`, including UUIDs, and is indexed as a keyword string. Activity jobs dispatch only
+`actorId` accepts `int|string|null`, including UUIDs, and is stored as a string. Activity jobs dispatch only
 after the surrounding database transaction commits; a rollback intentionally discards the queued audit event.
 
 `ActivityLoggable` does not observe raw SQL or query-builder updates. For those writes, call `ActivityLog::record()`
@@ -152,7 +161,14 @@ when the domain needs a more specific origin.
 
 ## Configure operations
 
-For a fresh environment, apply infrastructure in this order:
+Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only store for metrics, profiles and
+the trace page, which need the Elasticsearch package (`tsitsishvili/elastic-audit` or
+`tsitsishvili/audit-elasticsearch`). The database driver suits applications without an Elasticsearch cluster and with
+moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
+transactions or load. Activity logs are on by default, so a database-only install sets `ACTIVITY_LOGS_DRIVER=database`
+or `ACTIVITY_LOGS_ENABLED=false`.
+
+For a fresh Elasticsearch environment, apply infrastructure in this order:
 
 ```bash
 php artisan elastic-audit:lifecycle-policy
@@ -163,10 +179,21 @@ php artisan elastic-audit:profiles:create-index # when profiles are enabled
 php artisan elastic-audit:health
 ```
 
-The plain health command validates enabled subsystems. Add `--json` for deployment automation. Use `--all` only when
-aliases for disabled subsystems have also been provisioned and should be checked. Keep a worker running for
+For the database driver, publish the migrations once (publishing again adds duplicate migration files), run them, and
+schedule `http-logs:prune` and `activity-logs:prune` daily, because a database has no lifecycle policy:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit-database
+php artisan migrate
+php artisan elastic-audit:health
+```
+
+The plain health command validates enabled subsystems against their configured driver: Elasticsearch aliases and
+mappings, or the database connection, tables and columns. Add `--json` for deployment automation. Use `--all` only
+when aliases or tables for disabled subsystems have also been provisioned and should be checked. Keep a worker running
+for
 `HTTP_LOGS_QUEUE`, `ACTIVITY_LOGS_QUEUE`, `ELASTIC_AUDIT_METRICS_QUEUE`, and `ELASTIC_AUDIT_PROFILES_QUEUE` when the
-respective subsystems are enabled; capture dispatches jobs rather than indexing synchronously. Performance monitoring
+respective subsystems are enabled; capture dispatches jobs rather than writing synchronously. Performance monitoring
 uses explicit transaction/span documents for HTTP, queries, queue publish/run, commands, scheduled tasks, outbound
 HTTP, Redis, cache, mail, and notifications. Profiles prefer Excimer, optionally use modern XHProf, and live in a
 separate index. Preserve W3C HTTP/queue propagation and execution-local trace state.
@@ -180,25 +207,25 @@ Keep SQL bindings, HTTP bodies/headers/query strings, URL credentials, audit ide
 never instrument Elastic Audit's own capture/indexing internals. Its delivery jobs, dashboards, and asset route are
 excluded automatically. Exclude application noise with `capture.http.exclude_paths`, `capture.jobs.exclude`,
 `capture.commands.exclude`, and `capture.outgoing_http.exclude_hosts`; each suppresses the whole unit of work, so an
-excluded request or job produces no child spans either. Patterns use `fnmatch()` with `FNM_NOESCAPE`, and paths carry
-no leading slash. Default audit document retention comes from each audit
-subsystem's `retention_days` / `retain_forever` config. Pass `retentionDays`
-for a finite override or
-`retainForever: true` for a permanent event; never pass both. Permanent documents are ignored by prune commands, but
-permanent storage also requires `log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes
-independently. Finite values must be `1`–`32767`. Configure dashboard authorization with `Dashboard::auth(...)` before
-exposing either dashboard outside `local`.
+excluded request or job produces no child spans either. Patterns use `fnmatch()` with `FNM_NOESCAPE`, and paths carry no
+leading slash. Default audit document retention comes from each audit subsystem's `retention_days` / `retain_forever`
+config. Pass `retentionDays` for a finite override or `retainForever: true` for a permanent event; never pass both.
+Permanent documents are ignored by prune commands, but permanent storage on Elasticsearch also requires
+`log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes independently. Finite values must
+be `1`–`32767`. Configure dashboard authorization with `Dashboard::auth(...)` before exposing either dashboard outside
+`local`.
 
 ## Verify changes
 
 - Test disabled configurations as no-ops.
-- Use `Bus::fake()` and assert `LogHttpRequestJob` or `LogActivityJob` dispatch instead of requiring Elasticsearch.
+- Use `Bus::fake()` and assert `LogHttpRequestJob` or `LogActivityJob` dispatch instead of requiring Elasticsearch or
+  an audit database.
 - Complete capture or terminal indexing failures emit a sanitized `AuditOperationFailed` event; test monitoring
   listeners without expecting raw exceptions or payload data on that event.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
 - Test callback attribute mapping, especially invalid or absent enum values, and exercise the terminable success path.
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
 - Run the focused tests first, then the full application suite.
-- Run `php artisan elastic-audit:health` in an environment that is allowed to reach the logs cluster. Add `--json` for
-  machine-readable deploy checks and `--all` only when provisioned aliases for disabled subsystems should also be
-  checked.
+- Run `php artisan elastic-audit:health` in an environment that is allowed to reach the configured store (the logs
+  cluster or the audit database). Add `--json` for machine-readable deploy checks and `--all` only when provisioned
+  aliases or tables for disabled subsystems should also be checked.
