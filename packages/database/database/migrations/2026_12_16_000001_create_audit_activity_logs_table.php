@@ -16,6 +16,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create($this->table(), function (Blueprint $table): void {
+            // DatabaseActivityLogStore::COLUMN_WIDTHS mirrors these string widths and cuts values to fit them. A width
+            // changed here must change there too (DatabaseActivityLogStoreTest checks that they match).
             $table->id();
             $table->string('event_id', 36)->unique();
             $table->dateTime('occurred_at', precision: 3);

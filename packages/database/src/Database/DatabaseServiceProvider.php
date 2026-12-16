@@ -48,7 +48,10 @@ class DatabaseServiceProvider extends ServiceProvider
                 (string) $app->make('config')->get('audit_database.tables.http_logs', 'audit_http_logs'),
             ));
 
-            // The activity log store joins AuditStores::ACTIVITY here once it exists.
+            $stores->extend(AuditStores::ACTIVITY, 'database', fn (Container $app): DatabaseActivityLogStore => new DatabaseActivityLogStore(
+                $app->make('db')->connection($app->make('config')->get('audit_database.connection')),
+                (string) $app->make('config')->get('audit_database.tables.activity_logs', 'audit_activity_logs'),
+            ));
         });
     }
 }
