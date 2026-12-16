@@ -32,6 +32,11 @@
         "guzzlehttp/promises": "^2.0 || ^3.0",
         "psr/http-message": "^1.1 || ^2.0"
     },
+    "replace": {
+        "tsitsishvili/audit-core": "self.version",
+        "tsitsishvili/audit-elasticsearch": "self.version",
+        "tsitsishvili/audit-database": "self.version"
+    },
     "require-dev": {
         "larastan/larastan": "^3.10",
         "laravel/pint": "^1.29",
@@ -46,7 +51,11 @@
     },
     "autoload": {
         "psr-4": {
-            "Tsitsishvili\\ElasticAudit\\": "src/"
+            "Tsitsishvili\\ElasticAudit\\": [
+                "packages/core/src/",
+                "packages/elasticsearch/src/",
+                "packages/database/src/"
+            ]
         }
     },
     "autoload-dev": {

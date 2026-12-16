@@ -92,8 +92,8 @@ class ElasticAuditServiceProviderTest extends TestCase
         // The main tag spans both providers: the stubs are the core's, the metrics config the Elasticsearch provider's.
         $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit');
 
-        $stubSource    = realpath(__DIR__.'/../../stubs/Enums/ElasticAudit');
-        $metricsSource = realpath(__DIR__.'/../../config/elastic_audit_metrics.php');
+        $stubSource    = realpath(__DIR__.'/../../packages/core/stubs/Enums/ElasticAudit');
+        $metricsSource = realpath(__DIR__.'/../../packages/elasticsearch/config/elastic_audit_metrics.php');
         $sources       = array_map('realpath', array_keys($paths));
 
         $this->assertNotFalse($stubSource);
@@ -438,7 +438,7 @@ class ElasticAuditServiceProviderTest extends TestCase
         unset($_ENV[$key], $_SERVER[$key]);
 
         try {
-            $config = require __DIR__.'/../../config/log_elasticsearch.php';
+            $config = require __DIR__.'/../../packages/elasticsearch/config/log_elasticsearch.php';
         } finally {
             if ($saved[0] !== false) {
                 putenv($key.'='.$saved[0]);

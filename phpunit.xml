@@ -19,7 +19,9 @@
 
     <source>
         <include>
-            <directory suffix=".php">src</directory>
+            <directory suffix=".php">packages/core/src</directory>
+            <directory suffix=".php">packages/elasticsearch/src</directory>
+            <directory suffix=".php">packages/database/src</directory>
         </include>
     </source>
 

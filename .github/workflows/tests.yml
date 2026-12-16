@@ -41,6 +41,12 @@ jobs:
       - name: Check PHP formatting
         run: composer format:test
 
+      - name: Check the core package's copies of AGENTS.md and the Boost resources
+        run: |
+          scripts/sync-core-docs.sh
+          git add --intent-to-add -- packages/core/AGENTS.md packages/core/resources/boost
+          git diff --exit-code -- packages/core/AGENTS.md packages/core/resources/boost
+
   tests:
     name: PHP ${{ matrix.php }} - ${{ matrix.dependencies }} deps
     runs-on: ubuntu-latest
@@ -79,7 +85,7 @@ jobs:
         run: composer dump-autoload --optimize --strict-psr --no-interaction
 
       - name: Lint PHP sources
-        run: find config src stubs tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find packages tests -name '*.php' -not -name '*.blade.php' -print0 | xargs -0 -n1 php -l
 
       - name: Run tests
         run: composer test
@@ -203,4 +209,4 @@ jobs:
       - name: Verify generated assets
         run: |
           npm run build
-          git diff --exit-code -- public/vendor/elastic-audit
+          git diff --exit-code -- packages/core/public/vendor/elastic-audit

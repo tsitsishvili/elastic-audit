@@ -22,6 +22,11 @@ class AgentResourcesTest extends TestCase
 
     private const AGENTS = self::ROOT.'/AGENTS.md';
 
+    // The audit-core package publishes its own copies, kept in sync by scripts/sync-core-docs.sh.
+    private const CORE_SKILL_DIR = self::ROOT.'/packages/core/resources/boost/skills/elastic-audit-development';
+
+    private const CORE_AGENTS = self::ROOT.'/packages/core/AGENTS.md';
+
     public function test_package_ships_a_boost_guideline(): void
     {
         $this->assertFileExists(self::GUIDELINE);
@@ -115,8 +120,8 @@ class AgentResourcesTest extends TestCase
 
         $sources = array_map('realpath', array_keys($paths));
 
-        $this->assertContains(realpath(self::SKILL_DIR), $sources);
-        $this->assertContains(realpath(self::AGENTS), $sources);
+        $this->assertContains(realpath(self::CORE_SKILL_DIR), $sources);
+        $this->assertContains(realpath(self::CORE_AGENTS), $sources);
 
         $targets = array_values($paths);
 

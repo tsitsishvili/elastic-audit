@@ -49,8 +49,8 @@ ELASTICSEARCH_INTEGRATION=1 ELASTICSEARCH_URL=http://127.0.0.1:9200 \
     vendor/bin/phpunit tests/Integration/ElasticsearchSmokeTest.php
 ```
 
-Generated files under `public/vendor/elastic-audit` are committed so Composer consumers do not need Node.js; rebuild
-and commit them whenever dashboard templates, CSS, JavaScript, or frontend dependencies change.
+Generated files under `packages/core/public/vendor/elastic-audit` are committed so Composer consumers do not need
+Node.js; rebuild and commit them whenever dashboard templates, CSS, JavaScript, or frontend dependencies change.
 
 ## Development Guidelines
 

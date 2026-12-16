@@ -2,7 +2,7 @@
 * text=auto
 
 # Compiled dashboard bundles are committed for Composer consumers.
-/public/vendor/elastic-audit/** linguist-generated=true
+/packages/core/public/vendor/elastic-audit/** linguist-generated=true
 
 # Keep development-only files out of Composer dist archives.
 # Directory entries and descendants are listed because Composer filters them independently.
@@ -63,7 +63,7 @@ Thumbs.db               export-ignore
 /package-lock.json   export-ignore
 /postcss.config.js   export-ignore
 /vite.config.js      export-ignore
-/resources/css       export-ignore
-/resources/css/**    export-ignore
-/resources/js        export-ignore
-/resources/js/**     export-ignore
+/packages/core/resources/css       export-ignore
+/packages/core/resources/css/**    export-ignore
+/packages/core/resources/js        export-ignore
+/packages/core/resources/js/**     export-ignore

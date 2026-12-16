@@ -1,0 +1,27 @@
+{
+    "name": "tsitsishvili/audit-elasticsearch",
+    "description": "The Elasticsearch storage driver for Elastic Audit, with index management and application performance monitoring: metrics, traces and profiles.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "tsitsishvili/audit-core": "self.version",
+        "elasticsearch/elasticsearch": "^8.5 || ^9.0"
+    },
+    "suggest": {
+        "ext-excimer": "Recommended low-overhead sampling profiler for continuous production profiles.",
+        "ext-xhprof": "Optional instrumentation profiler for detailed, opt-in PHP call profiles."
+    },
+    "autoload": {
+        "psr-4": {
+            "Tsitsishvili\\ElasticAudit\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider"
+            ]
+        }
+    }
+}
