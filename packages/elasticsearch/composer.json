@@ -6,7 +6,8 @@
     "require": {
         "php": "^8.2",
         "tsitsishvili/audit-core": "self.version",
-        "elasticsearch/elasticsearch": "^8.5 || ^9.0"
+        "elasticsearch/elasticsearch": "^8.5 || ^9.0",
+        "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1"
     },
     "suggest": {
         "ext-excimer": "Recommended low-overhead sampling profiler for continuous production profiles.",

@@ -127,6 +127,18 @@ class ElasticAuditServiceProviderTest extends TestCase
         }
     }
 
+    public function test_views_publish_tag_covers_the_core_and_elasticsearch_views(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit-views');
+        $root  = realpath(__DIR__.'/../..');
+
+        $this->assertEqualsCanonicalizing(
+            [$root.'/packages/core/resources/views', $root.'/packages/elasticsearch/resources/views'],
+            array_map('realpath', array_keys($paths)),
+        );
+        $this->assertSame([resource_path('views/vendor/elastic-audit')], array_values(array_unique($paths)));
+    }
+
     public function test_dashboard_assets_have_a_dedicated_publish_tag(): void
     {
         $paths = ServiceProvider::pathsToPublish(

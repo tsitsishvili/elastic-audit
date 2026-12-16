@@ -90,6 +90,34 @@ jobs:
       - name: Run tests
         run: composer test
 
+  standalone-packages:
+    name: Core and database install without Elasticsearch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Install the database driver from path repositories
+        run: |
+          project="$(mktemp -d)"
+          cd "$project"
+          composer init --name=ci/standalone --no-interaction
+          composer config minimum-stability dev
+          composer config prefer-stable true
+          composer config repositories.core "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/core\", \"options\": {\"versions\": {\"tsitsishvili/audit-core\": \"7.0.x-dev\"}}}"
+          composer config repositories.database "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/database\", \"options\": {\"versions\": {\"tsitsishvili/audit-database\": \"7.0.x-dev\"}}}"
+          composer require tsitsishvili/audit-database:7.0.x-dev --no-interaction
+          test ! -e vendor/elasticsearch
+
   security-audit:
     name: Runtime dependency audit
     runs-on: ubuntu-latest

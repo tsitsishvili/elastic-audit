@@ -128,4 +128,35 @@ class AgentResourcesTest extends TestCase
         $this->assertContains(base_path('.ai/skills/elastic-audit-development'), $targets);
         $this->assertContains(base_path('AGENTS.elastic-audit.md'), $targets);
     }
+
+    public function test_core_package_copies_match_the_root_agent_resources(): void
+    {
+        $this->assertFileEquals(self::AGENTS, self::CORE_AGENTS, 'Run scripts/sync-core-docs.sh');
+
+        $source = self::ROOT.'/resources/boost';
+        $copy   = self::ROOT.'/packages/core/resources/boost';
+
+        $files = static function (string $directory): array {
+            $found = [];
+
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                if ($file->isFile()) {
+                    $found[] = substr($file->getPathname(), strlen($directory) + 1);
+                }
+            }
+
+            sort($found);
+
+            return $found;
+        };
+
+        $expected = $files($source);
+
+        $this->assertNotEmpty($expected);
+        $this->assertSame($expected, $files($copy), 'The copy has missing or extra files. Run scripts/sync-core-docs.sh');
+
+        foreach ($expected as $relative) {
+            $this->assertFileEquals("{$source}/{$relative}", "{$copy}/{$relative}", "{$relative} drifted. Run scripts/sync-core-docs.sh");
+        }
+    }
 }
