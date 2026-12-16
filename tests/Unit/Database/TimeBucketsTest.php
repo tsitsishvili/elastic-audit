@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tsitsishvili\ElasticAudit\Database\Support\TimeBuckets;
 
 /**
@@ -156,6 +157,56 @@ class TimeBucketsTest extends TestCase
         yield 'Lord Howe, spring' => ['2026-10-02T00:00:00Z', '2026-10-06T00:00:00Z', 'Australia/Lord_Howe'];
 
         yield 'Lord Howe, autumn' => ['2026-04-03T00:00:00Z', '2026-04-07T00:00:00Z', 'Australia/Lord_Howe'];
+    }
+
+    public function test_a_window_of_exactly_the_bucket_limit_is_listed(): void
+    {
+        // Across many changes of the clocks in Berlin, each hour still starts an hour after the last.
+        $from = CarbonImmutable::parse('2026-01-01T00:00:00Z');
+
+        $this->assertCount(
+            TimeBuckets::MAX_BUCKETS,
+            TimeBuckets::range($from, $from->addHours(TimeBuckets::MAX_BUCKETS - 1), '1h', 'Europe/Berlin'),
+        );
+    }
+
+    public function test_one_hour_over_the_bucket_limit_is_refused(): void
+    {
+        $from = CarbonImmutable::parse('2026-01-01T00:00:00Z');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The overview window spans more than 65536 hourly buckets; narrow the date range.');
+
+        TimeBuckets::range($from, $from->addHours(TimeBuckets::MAX_BUCKETS), '1h', 'Europe/Berlin');
+    }
+
+    public function test_days_are_counted_as_local_dates_against_the_limit(): void
+    {
+        // Noon to noon in Berlin, so every day in between, 23 or 25 hours long or not, counts once.
+        $from = CarbonImmutable::parse('2026-01-01 12:00:00', 'Europe/Berlin');
+
+        TimeBuckets::ensureWithinLimit($from, $from->addDays(TimeBuckets::MAX_BUCKETS - 1), '1d', 'Europe/Berlin');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The overview window spans more than 65536 daily buckets; narrow the date range.');
+
+        TimeBuckets::ensureWithinLimit($from, $from->addDays(TimeBuckets::MAX_BUCKETS), '1d', 'Europe/Berlin');
+    }
+
+    public function test_a_wide_window_is_refused_without_building_it(): void
+    {
+        $started = hrtime(true);
+
+        foreach ([['1926-01-01T00:00:00Z', '1h'], ['0001-01-01T00:00:00Z', '1h'], ['0001-01-01T00:00:00Z', '1d']] as [$from, $interval]) {
+            try {
+                TimeBuckets::range(CarbonImmutable::parse($from), CarbonImmutable::parse('9999-12-31T23:59:59Z'), $interval, 'Europe/Berlin');
+                $this->fail("A window from {$from} at {$interval} was listed.");
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString('narrow the date range', $e->getMessage());
+            }
+        }
+
+        $this->assertLessThan(0.5, (hrtime(true) - $started) / 1e9);
     }
 
     public function test_an_unknown_interval_is_refused(): void

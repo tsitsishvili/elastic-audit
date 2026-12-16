@@ -7,10 +7,13 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Database\DatabaseHttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
@@ -238,6 +241,66 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         $this->assertCount(9, $overview->buckets);
         // Nearest rank: the 48th of the 50 latencies (ceil(0.95 * 50) = 48).
         $this->assertSame(48.0, $overview->latencyP95Ms);
+    }
+
+    #[Group('overview')]
+    public function test_overview_refuses_a_window_with_too_many_buckets_before_reading_rows(): void
+    {
+        $this->store()->write(LogDataFactory::http());
+        $this->audit()->enableQueryLog();
+
+        try {
+            $this->store()->overview(['from' => '0001-01-01', 'to' => '9999-12-31', 'timezone' => 'UTC', 'interval' => '1h']);
+
+            $this->fail('The overview listed a window of 87 million hours.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('The overview window spans more than 65536 hourly buckets; narrow the date range.', $e->getMessage());
+            $this->assertSame([], $this->audit()->getQueryLog());
+        } finally {
+            $this->audit()->disableQueryLog();
+            $this->audit()->flushQueryLog();
+        }
+    }
+
+    #[Group('overview')]
+    public function test_overview_refuses_rows_spread_over_too_many_buckets(): void
+    {
+        // Eight years apart: about 70,000 hours, but fewer than 3,000 days.
+        $this->store()->writeMany([
+            LogDataFactory::http(['timestamp' => '2026-12-16T10:00:00.000Z']),
+            LogDataFactory::http(['timestamp' => '2034-12-16T10:00:00.000Z']),
+        ]);
+
+        $this->assertCount(2923, $this->store()->overview(['timezone' => 'UTC', 'interval' => '1d'])->buckets);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('more than 65536 hourly buckets');
+
+        $this->store()->overview(['timezone' => 'UTC', 'interval' => '1h']);
+    }
+
+    #[Group('overview')]
+    public function test_the_dashboard_shows_the_store_error_for_a_window_with_too_many_buckets(): void
+    {
+        Dashboard::auth(fn () => true);
+        Log::spy();
+
+        try {
+            $this->get(route('http-logs.overview', [
+                'range'    => 'custom',
+                'interval' => '1h',
+                'from'     => '0001-01-01T00:00',
+                'to'       => '9999-12-31T23:59',
+            ], false))
+                ->assertOk()
+                ->assertSee('Failed to query the audit log store. Check the application log for details.');
+        } finally {
+            Dashboard::auth(null);
+        }
+
+        Log::shouldHaveReceived('error')->withArgs(
+            static fn (string $message, array $context): bool => str_contains((string) ($context['error'] ?? ''), 'more than 65536 hourly buckets'),
+        );
     }
 
     protected function defineEnvironment($app): void

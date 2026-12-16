@@ -183,6 +183,13 @@ final class DatabaseHttpLogStore implements HttpLogStore
         $interval = in_array($filters['interval'] ?? null, ['1h', '1d'], true) ? (string) $filters['interval'] : '1h';
         $timezone = empty($filters['timezone']) ? 'UTC' : (string) $filters['timezone'];
 
+        [$from, $to] = FilterRange::histogramBounds($filters);
+
+        // A window too wide to chart is refused before its rows are scanned; one that rows widen is refused by range().
+        if ($from !== null && $to !== null) {
+            TimeBuckets::ensureWithinLimit($from, $to, $interval, $timezone);
+        }
+
         $total         = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
         $statusClasses = [];
         $totals        = [];
@@ -226,7 +233,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
             latencyAvgMs: self::average($latencySum, $latencyCount),
             latencyP95Ms: $this->latencyP95($filters, $latencyCount),
             providers: $this->providers($filters),
-            buckets: $this->buckets($filters, $totals, array_keys($slotBuckets), $interval, $timezone),
+            buckets: $this->buckets($from, $to, $totals, array_keys($slotBuckets), $interval, $timezone),
         );
     }
 
@@ -398,15 +405,14 @@ final class DatabaseHttpLogStore implements HttpLogStore
      * whole from–to window when both are set, and widened to every bucket with rows. Without both, from the first
      * bucket with rows to the last.
      *
-     * @param  array<string, mixed>  $filters
+     * @param  ?CarbonImmutable  $from  the `from` filter as FilterRange::histogramBounds() reads it
+     * @param  ?CarbonImmutable  $to  the `to` filter as FilterRange::histogramBounds() reads it
      * @param  array<string, array{count: int, status_classes: array<string, int>, latency_sum: int, latency_count: int}>  $totals  by bucket start
      * @param  list<int>  $slotTimes  Unix timestamps of the slots with rows
      * @return list<HttpLogOverviewBucket>
      */
-    private function buckets(array $filters, array $totals, array $slotTimes, string $interval, string $timezone): array
+    private function buckets(?CarbonImmutable $from, ?CarbonImmutable $to, array $totals, array $slotTimes, string $interval, string $timezone): array
     {
-        [$from, $to] = FilterRange::histogramBounds($filters);
-
         $times = $slotTimes;
 
         if ($from !== null && $to !== null && $from <= $to) {

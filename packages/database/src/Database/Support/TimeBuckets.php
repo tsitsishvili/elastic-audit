@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * Hourly (`1h`) and daily (`1d`) overview buckets aligned to wall-clock hours and days in a time zone, as an
@@ -22,6 +23,12 @@ use InvalidArgumentException;
  */
 final class TimeBuckets
 {
+    /**
+     * The most buckets one window may have: Elasticsearch's default `search.max_buckets`, past which it refuses a
+     * histogram with `too_many_buckets_exception`.
+     */
+    public const MAX_BUCKETS = 65_536;
+
     private const FORMAT = 'Y-m-d\TH:i:s.vP';
 
     private const HOUR = 3600;
@@ -45,18 +52,73 @@ final class TimeBuckets
      * Every bucket start from the bucket of $from to the bucket of $to, in order. Empty when $from is after $to.
      *
      * @return list<string>
+     *
+     * @throws RuntimeException when the window holds more than MAX_BUCKETS buckets
      */
     public static function range(CarbonImmutable $from, CarbonImmutable $to, string $interval, string $timezone): array
     {
         $zone   = new DateTimeZone($timezone);
+        $first  = self::start($from->getTimestamp(), $interval, $zone);
         $end    = self::start($to->getTimestamp(), $interval, $zone);
         $starts = [];
 
-        for ($start = self::start($from->getTimestamp(), $interval, $zone); $start <= $end; $start = self::next($start, $interval, $zone)) {
+        self::refuseOverLimit($first, $end, $interval, $zone);
+
+        for ($start = $first; $start <= $end; $start = self::next($start, $interval, $zone)) {
             $starts[] = self::format($start, $zone);
         }
 
         return $starts;
+    }
+
+    /**
+     * Refuses a window from $from to $to that holds more than MAX_BUCKETS buckets, as Elasticsearch refuses such a
+     * histogram. It works from the two ends alone, so it costs the same for any window.
+     *
+     * @throws RuntimeException
+     */
+    public static function ensureWithinLimit(CarbonImmutable $from, CarbonImmutable $to, string $interval, string $timezone): void
+    {
+        $zone = new DateTimeZone($timezone);
+
+        self::refuseOverLimit(self::start($from->getTimestamp(), $interval, $zone), self::start($to->getTimestamp(), $interval, $zone), $interval, $zone);
+    }
+
+    private static function refuseOverLimit(int $first, int $last, string $interval, DateTimeZone $zone): void
+    {
+        if (self::count($first, $last, $interval, $zone) > self::MAX_BUCKETS) {
+            throw new RuntimeException(sprintf(
+                'The overview window spans more than %d %s buckets; narrow the date range.',
+                self::MAX_BUCKETS,
+                $interval === '1d' ? 'daily' : 'hourly',
+            ));
+        }
+    }
+
+    /**
+     * How many buckets run from the one starting at $first to the one starting at $last, without listing them. Days
+     * last 22 to 26 hours, so they are counted as local dates. Hours start an hour apart on the UTC timeline, so the
+     * count is exact, except that a 90-minute hour around a half-hour change of the clocks can only make it high.
+     */
+    private static function count(int $first, int $last, string $interval, DateTimeZone $zone): int
+    {
+        if ($last < $first) {
+            return 0;
+        }
+
+        if ($interval === '1d') {
+            return self::localDay($last, $zone) - self::localDay($first, $zone) + 1;
+        }
+
+        return intdiv($last - $first, self::HOUR) + 1;
+    }
+
+    /**
+     * The local date of a Unix timestamp, as days since 1970-01-01.
+     */
+    private static function localDay(int $timestamp, DateTimeZone $zone): int
+    {
+        return (int) floor(($timestamp + $zone->getOffset(new DateTimeImmutable('@'.$timestamp))) / self::DAY);
     }
 
     /**
