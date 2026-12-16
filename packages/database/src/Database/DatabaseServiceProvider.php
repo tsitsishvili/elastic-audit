@@ -18,6 +18,8 @@ class DatabaseServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../../config/audit_database.php', 'audit_database');
 
         $this->registerStores();
+
+        $this->app->tag([DatabaseHealthCheck::class], 'elastic-audit.health-checks');
     }
 
     public function boot(): void

@@ -144,4 +144,14 @@ class HealthCheckDriversTest extends TestCase
 
         $this->assertSame(['ping'], $client->calls);
     }
+
+    public function test_health_prints_no_database_lines_when_no_subsystem_uses_the_database(): void
+    {
+        config(['http_logs.driver' => 'memory', 'activity_logs.driver' => 'memory']);
+
+        $this->artisan('elastic-audit:health', ['--all' => true])
+            ->doesntExpectOutputToContain('Database connection')
+            ->doesntExpectOutputToContain('database driver')
+            ->assertSuccessful();
+    }
 }
