@@ -61,7 +61,9 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   details." The performance dashboard keeps its Elasticsearch wording.
 - The MCP tools read through the configured drivers. `explain_trace` includes timed spans only when the Elasticsearch
   driver is installed and metrics are on, and otherwise answers from HTTP and activity rows.
-- The trace page shows HTTP and activity rows from whichever driver stores them.
+- The performance dashboard's search box looks request and event IDs up through the configured drivers. The trace page
+  still reads HTTP and activity rows from Elasticsearch only, so rows stored by the database driver do not appear on
+  it.
 
 ## [6.1.0] - 2026-12-07
 

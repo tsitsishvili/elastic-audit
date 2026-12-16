@@ -11,10 +11,11 @@ scheduled tasks, outbound Laravel HTTP calls, Redis commands, cache operations, 
 It suppresses its own queue delivery and Elasticsearch indexing so the telemetry describes the consuming application.
 
 Performance monitoring is part of the Elasticsearch driver (`tsitsishvili/audit-elasticsearch`, included in
-`tsitsishvili/elastic-audit`) and stores only in Elasticsearch. It has no driver setting, and it works whichever driver
-the HTTP and activity logs use. An application with only the database driver installed has no metrics, profiles,
-performance dashboard or trace page, and its logs carry a trace ID only when an incoming `traceparent` header or the
-log context supplies one.
+`tsitsishvili/elastic-audit`) and stores only in Elasticsearch. It has no driver setting and records metrics and
+profiles whichever driver the HTTP and activity logs use, but its trace page reads HTTP and activity rows from
+Elasticsearch only (see [Trace explorer](#trace-explorer)). An application with only the database driver installed has
+no metrics, profiles, performance dashboard or trace page, and its logs carry a trace ID only when an incoming
+`traceparent` header or the log context supplies one.
 
 ## Enable and provision
 
@@ -269,11 +270,15 @@ rather than in path checks inside the shared callback.
 
 A trace page (`/logger/metrics/traces/{traceId}`) is one timeline of everything the trace touched: spans and queue jobs
 from the performance index, plus the HTTP logs and activity events written inside it, ordered by start time and
-positioned against the first span. The HTTP and activity rows are read through their own storage driver, so they appear
-when those logs are stored in a database too. Filter chips hide a kind of row, a row can be opened to show the stored
-request and response previews or an activity's before/after changes, with a link to the full log, and a queue job folds
-its spans away until it is opened. A trace with no performance data still renders from its audit rows alone, with
-absolute times.
+positioned against the first span. Filter chips hide a kind of row, a row can be opened to show the stored request and
+response previews or an activity's before/after changes, with a link to the full log, and a queue job folds its spans
+away until it is opened. A trace with no performance data still renders from its audit rows alone, with absolute times.
+
+The page reads HTTP and activity rows from their Elasticsearch read aliases only. When HTTP or activity logs use the
+database driver, a trace page shows the trace's spans and no rows from the database (rows written to Elasticsearch
+before the switch still appear). A trace with neither spans nor Elasticsearch rows shows a not-found page. Find those
+rows with the `trace_id` and `request_id` filters on the HTTP and activity lists, or with the MCP `explain_trace` tool,
+which reads every driver.
 
 Each audit source contributes at most 200 rows, with a notice giving the real total when there are more. A source that
 fails to load shows a notice while the rest of the page renders.
@@ -281,7 +286,9 @@ fails to load shows a notice while the rest of the page renders.
 The sidebar search box (`/logger/metrics/find?id=…`) takes a trace ID, a pasted `traceparent` header, a request ID or an
 event ID and opens the right page: the trace page when the match carries a trace ID, otherwise the single matching log or
 the log list filtered by that request ID. It searches only the HTTP and activity dashboards the viewer could open
-themselves, and shows a not-found page when nothing matches.
+themselves, and shows a not-found page when nothing matches. It looks request and event IDs up through each subsystem's
+configured driver, so it finds rows stored in a database. A match that carries a trace ID still opens the trace page,
+which shows only what Elasticsearch holds for that trace.
 
 ## Operations and testing
 

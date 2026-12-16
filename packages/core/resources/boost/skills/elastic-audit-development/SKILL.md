@@ -163,10 +163,11 @@ when the domain needs a more specific origin.
 
 Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only store for metrics, profiles and
 the trace page, which need the Elasticsearch package (`tsitsishvili/elastic-audit` or
-`tsitsishvili/audit-elasticsearch`). The database driver suits applications without an Elasticsearch cluster and with
-moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
-transactions or load. Activity logs are on by default, so a database-only install sets `ACTIVITY_LOGS_DRIVER=database`
-or `ACTIVITY_LOGS_ENABLED=false`.
+`tsitsishvili/audit-elasticsearch`). The trace page reads HTTP and activity rows from Elasticsearch only, so it never
+shows rows stored by the database driver. The database driver suits applications without an Elasticsearch cluster and
+with moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the
+application's transactions or load. Activity logs are on by default, so a database-only install sets
+`ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
 
 For a fresh Elasticsearch environment, apply infrastructure in this order:
 

@@ -529,8 +529,9 @@ Elasticsearch is recommended for high volume, and performance monitoring needs i
 
 ### Database setup
 
-`php artisan elastic-audit:install --http --http-driver=database` does these steps for HTTP logs (add
-`--activity --activity-driver=database` for activity logs) and asks before it runs the migrations. With the split
+`php artisan elastic-audit:install --http --http-driver=database` does steps 1 and 2 for HTTP logs, apart from
+`AUDIT_DB_CONNECTION` (add `--activity --activity-driver=database` for activity logs), and asks before it runs the
+migrations. Set `AUDIT_DB_CONNECTION` before running it, and schedule pruning (step 3) yourself. With the split
 packages, its storage question may list the database before Elasticsearch and set them up in that order; the result is
 the same. By hand:
 
@@ -619,10 +620,12 @@ The dashboards and the MCP tools read the same records from either driver. These
 - **Overview windows.** The overview refuses a window of more than 65,536 buckets (Elasticsearch has the same limit
   through `search.max_buckets`), a range whose start is after its end, and an `app.timezone` whose UTC offset is not a
   whole number of quarter hours. The dashboard then shows its generic "Failed to query the audit log store" error.
-- **No trace page.** The trace page and ID search belong to the performance dashboard, which needs the Elasticsearch
-  driver. Find related rows with the `request_id` and `trace_id` filters on the HTTP and activity lists. Without
-  performance monitoring, a record carries a trace ID only when an incoming `traceparent` header or the log context
-  supplies one.
+- **No trace page rows.** The trace page and ID search belong to the performance dashboard, which needs the
+  Elasticsearch driver. With both drivers installed, the ID search finds rows stored in the database, but the trace page
+  reads HTTP and activity rows from Elasticsearch only, so it shows a trace's spans without its database rows. Find
+  related rows with the `request_id` and `trace_id` filters on the HTTP and activity lists, or with the MCP
+  `explain_trace` tool. Without performance monitoring, a record carries a trace ID only when an incoming `traceparent`
+  header or the log context supplies one.
 
 ## Logging Outgoing Requests
 
@@ -1170,14 +1173,17 @@ package for that driver.
 
 ### Audit table is missing
 
-The health command reports that a table is missing or lacks columns. Publish the migrations once and run them:
+The health command reports that a table is missing. Usually the migrations were published but not run. Run them:
 
 ```bash
-php artisan vendor:publish --tag=audit-database-migrations
 php artisan migrate
 ```
 
-Check that `AUDIT_DB_CONNECTION` names the connection the migrations ran on.
+Publish them first only when `database/migrations` has no `*_create_audit_http_logs_table.php` and
+`*_create_audit_activity_logs_table.php` files (`php artisan vendor:publish --tag=audit-database-migrations`). Each
+publish adds another copy under a new date, and a second copy fails with "table already exists". If `migrate` has
+nothing to run, the tables were created on another connection: point `AUDIT_DB_CONNECTION` at the connection that
+holds them.
 
 ### Elasticsearch index or alias is missing
 

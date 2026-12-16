@@ -178,7 +178,8 @@ It publishes the config files and enum stubs and writes `.env` and `.env.example
 - **Elasticsearch:** unless you pass `--no-elasticsearch`, it creates the lifecycle policy and the missing indexes. It
   never rolls an existing index over.
 - **Database:** it publishes `config/audit_database.php` and the migrations, and asks before running
-  `php artisan migrate`. A non-interactive run lists the command instead.
+  `php artisan migrate`. A non-interactive run lists the command instead. It does not set `AUDIT_DB_CONNECTION` or
+  schedule pruning; see [Storage drivers](#storage-drivers).
 
 It never overwrites an existing config file, and a re-run never publishes a migration twice. Running it again adds
 features, and unticking one switches it off (config, indexes, tables and data are kept). It ends with what is left to
