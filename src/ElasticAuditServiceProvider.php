@@ -66,6 +66,7 @@ use Tsitsishvili\ElasticAudit\Services\AutomaticFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHealthCheck;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchInstaller;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\MetricsTraceSpanSource;
@@ -281,8 +282,9 @@ class ElasticAuditServiceProvider extends ServiceProvider
 
         $this->registerStorageDrivers();
 
-        // Moves to the Elasticsearch provider when the packages are split.
+        // Move to the Elasticsearch provider when the packages are split.
         $this->app->tag([ElasticsearchHealthCheck::class], 'elastic-audit.health-checks');
+        $this->app->tag([ElasticsearchInstaller::class], 'elastic-audit.installers');
     }
 
     public function boot(): void

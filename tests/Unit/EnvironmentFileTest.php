@@ -58,6 +58,17 @@ class EnvironmentFileTest extends TestCase
         $this->assertSame('p@ss w#rd"x', $this->read()['LOG_ELASTICSEARCH_PASSWORD']);
     }
 
+    public function test_parsable_is_false_only_for_a_file_dotenv_rejects(): void
+    {
+        file_put_contents($this->path, "APP_NAME=x\n");
+        $this->assertTrue((new EnvironmentFile($this->path, true))->parsable());
+        $this->assertTrue((new EnvironmentFile($this->path.'.missing', true))->parsable());
+
+        // Every phpdotenv version rejects a name with a space.
+        file_put_contents($this->path, "APP NAME=x\n");
+        $this->assertFalse((new EnvironmentFile($this->path, true))->parsable());
+    }
+
     public function test_not_writable_without_file_or_writer(): void
     {
         $this->assertFalse((new EnvironmentFile($this->path.'.missing', true))->writable());

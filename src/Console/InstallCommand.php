@@ -4,29 +4,22 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Console;
 
-use Dotenv\Exception\InvalidFileException;
 use Illuminate\Console\Command;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\StorageInstaller;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
-use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
-use Tsitsishvili\ElasticAudit\Support\ElasticsearchUrl;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
-use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\multiselect;
-use function Laravel\Prompts\password;
-use function Laravel\Prompts\select;
-use function Laravel\Prompts\text;
 
 class InstallCommand extends Command
 {
     /**
-     * Per feature: checklist label and hint, publish tag, .env switch and its config key, index command,
-     * write-alias config key and queue config key (aliases and queues are read from config at run time).
+     * Per feature: checklist label and hint, publish tag, .env switch and its config key, and queue config key (queues
+     * are read from config at run time).
      */
     private const FEATURES = [
         'activity' => [
@@ -35,8 +28,6 @@ class InstallCommand extends Command
             'tag'    => 'elastic-audit-activity',
             'env'    => 'ACTIVITY_LOGS_ENABLED',
             'switch' => 'activity_logs.enabled',
-            'index'  => 'activity-logs:create-index',
-            'alias'  => 'activity_logs.index_alias_write',
             'queue'  => 'activity_logs.queue',
         ],
         'http' => [
@@ -45,8 +36,6 @@ class InstallCommand extends Command
             'tag'    => 'elastic-audit-http',
             'env'    => 'HTTP_LOGS_ENABLED',
             'switch' => 'http_logs.enabled',
-            'index'  => 'http-logs:create-index',
-            'alias'  => 'http_logs.index_alias_write',
             'queue'  => 'http_logs.queue',
         ],
         'metrics' => [
@@ -55,8 +44,6 @@ class InstallCommand extends Command
             'tag'    => 'elastic-audit-metrics',
             'env'    => 'ELASTIC_AUDIT_METRICS_ENABLED',
             'switch' => 'elastic_audit_metrics.enabled',
-            'index'  => 'elastic-audit:metrics:create-index',
-            'alias'  => 'elastic_audit_metrics.index_alias_write',
             'queue'  => 'elastic_audit_metrics.queue',
         ],
         'profiles' => [
@@ -65,8 +52,6 @@ class InstallCommand extends Command
             'tag'    => null,
             'env'    => 'ELASTIC_AUDIT_PROFILES_ENABLED',
             'switch' => 'elastic_audit_metrics.profiles.enabled',
-            'index'  => 'elastic-audit:profiles:create-index',
-            'alias'  => 'elastic_audit_metrics.profiles.index_alias_write',
             'queue'  => 'elastic_audit_metrics.profiles.queue',
         ],
         'mcp' => [
@@ -75,8 +60,6 @@ class InstallCommand extends Command
             'tag'    => 'elastic-audit-mcp',
             'env'    => 'ELASTIC_AUDIT_MCP_ENABLED',
             'switch' => 'elastic_audit_mcp.enabled',
-            'index'  => null,
-            'alias'  => null,
             'queue'  => null,
         ],
     ];
@@ -84,18 +67,8 @@ class InstallCommand extends Command
     /** Features with a dashboard (on by default), which needs the published assets. */
     private const DASHBOARD_FEATURES = ['activity', 'http', 'metrics'];
 
-    /** Connection .env keys and the config each one sets. */
-    private const CONNECTION = [
-        'LOG_ELASTICSEARCH_HOST'     => 'log_elasticsearch.hosts.0.host',
-        'LOG_ELASTICSEARCH_PORT'     => 'log_elasticsearch.hosts.0.port',
-        'LOG_ELASTICSEARCH_SCHEME'   => 'log_elasticsearch.hosts.0.scheme',
-        'LOG_ELASTICSEARCH_USERNAME' => 'log_elasticsearch.basicAuthentication.username',
-        'LOG_ELASTICSEARCH_PASSWORD' => 'log_elasticsearch.basicAuthentication.password',
-        'LOG_ELASTICSEARCH_API_KEY'  => 'log_elasticsearch.api_key',
-    ];
-
-    /** Written empty to .env.example. */
-    private const SECRETS = ['LOG_ELASTICSEARCH_PASSWORD' => '', 'LOG_ELASTICSEARCH_API_KEY' => ''];
+    /** Storage .env keys with these endings are written empty to .env.example. */
+    private const SECRET_SUFFIXES = ['_PASSWORD', '_API_KEY', '_SECRET', '_TOKEN'];
 
     /** What is left to do by hand for each feature, with its guide section. Performance needs nothing. */
     private const NEXT_STEPS = [
@@ -115,13 +88,17 @@ class InstallCommand extends Command
 
     protected $description = 'Set up Elastic Audit features: config files, .env and Elasticsearch.';
 
-    /** @var list<string> Elasticsearch steps not run and health problems, repeated under "What's left". */
+    /** @var list<string> Storage steps not run and health problems, repeated under "What's left". */
     private array $left = [];
+
+    /** @var array<string, string> Storage values written to .env this run. */
+    private array $written = [];
 
     public function handle(): int
     {
-        $this->left = [];
-        $flagged    = array_values(array_filter(
+        $this->left    = [];
+        $this->written = [];
+        $flagged       = array_values(array_filter(
             array_keys(self::FEATURES),
             fn (string $feature): bool => (bool) $this->option('all') || (bool) $this->option($feature),
         ));
@@ -132,11 +109,12 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        $features = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures() : $flagged);
+        $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures() : $flagged);
+        $installer = $this->storageInstaller();
 
         $this->publishFiles($features);
-        $this->writeEnvironment($features, checklist: $flagged === []);
-        $succeeded = $this->setUpElasticsearch($features);
+        $this->writeEnvironment($features, checklist: $flagged === [], installer: $installer);
+        $succeeded = $installer === null || $installer->setUp($this, $features);
         $this->printWhatsLeft($features);
 
         return $succeeded ? self::SUCCESS : self::FAILURE;
@@ -156,6 +134,75 @@ class InstallCommand extends Command
             fn (string $feature): bool => (bool) config(self::FEATURES[$feature]['switch'])
                 && ($feature !== 'profiles' || (bool) config('elastic_audit_metrics.enabled')),
         ));
+    }
+
+    /**
+     * The feature's name as the checklist shows it.
+     *
+     * @internal
+     */
+    public function featureLabel(string $feature): string
+    {
+        return self::FEATURES[$feature]['label'];
+    }
+
+    /**
+     * The storage values written to .env this run; empty when .env could not be written.
+     *
+     * @internal
+     *
+     * @return array<string, string>
+     */
+    public function writtenEnvironment(): array
+    {
+        return $this->written;
+    }
+
+    /** @internal */
+    public function isInteractive(): bool
+    {
+        return $this->input->isInteractive();
+    }
+
+    /**
+     * Show the health report and keep its problems for "What's left". It never changes the exit code. For storage
+     * installers.
+     */
+    public function runHealth(): void
+    {
+        $output = new BufferedOutput;
+        $this->runCommand('elastic-audit:health', ['--json' => true], $output);
+
+        foreach (json_decode($output->fetch(), true)['checks'] ?? [] as ['status' => $status, 'message' => $message]) {
+            $this->line($message, ['ok' => 'info', 'error' => 'error'][$status] ?? null);
+
+            if ($status === 'error') {
+                $this->left[] = "Health: {$message}";
+            }
+        }
+    }
+
+    /**
+     * List storage steps under "What's left". For storage installers.
+     *
+     * @param  list<string>  $commands  Storage steps not run; health always follows them.
+     */
+    public function leaveCommands(array $commands): void
+    {
+        foreach ([...$commands, 'elastic-audit:health'] as $command) {
+            $this->left[] = "php artisan {$command}";
+        }
+    }
+
+    /** The first tagged storage installer; with none, the storage steps are skipped. */
+    private function storageInstaller(): ?StorageInstaller
+    {
+        /** @var StorageInstaller $installer */
+        foreach ($this->laravel->tagged('elastic-audit.installers') as $installer) {
+            return $installer;
+        }
+
+        return null;
     }
 
     /** @return array<int|string> */
@@ -229,7 +276,7 @@ class InstallCommand extends Command
     }
 
     /** @param  list<string>  $features */
-    private function writeEnvironment(array $features, bool $checklist): void
+    private function writeEnvironment(array $features, bool $checklist, ?StorageInstaller $installer): void
     {
         $switches = [];
 
@@ -241,36 +288,35 @@ class InstallCommand extends Command
         }
 
         $env      = new EnvironmentFile($this->laravel->environmentFilePath());
-        $parsable = true;
+        $parsable = $env->parsable();
 
-        try {
-            $hostSet = $env->has('LOG_ELASTICSEARCH_HOST');
-        } catch (InvalidFileException) {
+        if (! $parsable) {
             $this->warn('.env could not be parsed, so it was left unchanged.');
-            [$parsable, $hostSet] = [false, true];
         }
 
-        $connection = $hostSet || ! $this->input->isInteractive() ? [] : $this->askConnection();
-        // Connection keys .env already sets keep their values; empty ones (KEY="" too) are filled by overwriting.
-        $newConnection = array_filter($connection, fn (string $key): bool => ! $env->has($key), ARRAY_FILTER_USE_KEY);
+        $values = $installer?->environment($this) ?? [];
+        // Keys .env already sets keep their values; empty ones (KEY="" too) are filled by overwriting. An unparsable
+        // .env cannot say which keys it sets, so all of them are printed.
+        $newValues = $parsable ? array_filter($values, fn (string $key): bool => ! $env->has($key), ARRAY_FILTER_USE_KEY) : $values;
 
         if (! $parsable || ! $env->writable()) {
             $this->info('Add these lines to .env:');
 
-            foreach ([...$switches, ...$newConnection] as $key => $value) {
+            foreach ([...$switches, ...$newValues] as $key => $value) {
                 $this->line("{$key}=".(preg_match('/^[\w.:\/-]*$/', $value) === 1 ? $value : '"'.addcslashes($value, '"\\$').'"'));
             }
         } else {
             $env->write($switches, overwrite: true);
-            $env->write($newConnection, overwrite: true);
+            $env->write($newValues, overwrite: true);
 
             $example = new EnvironmentFile($this->laravel->environmentPath().DIRECTORY_SEPARATOR.'.env.example');
 
             if ($example->writable()) {
-                $example->write(array_merge($switches, $connection, array_intersect_key(self::SECRETS, $connection)), overwrite: false);
+                $example->write(array_merge($switches, $this->withoutSecrets($values)), overwrite: false);
             }
 
-            $this->useWrittenValues($switches, $newConnection);
+            $this->written = $newValues;
+            $this->useWrittenSwitches($switches);
         }
 
         if (in_array((string) config('app.name'), ['', 'Laravel'], true)) {
@@ -278,145 +324,32 @@ class InstallCommand extends Command
         }
     }
 
-    /** @return array<string, string> */
-    private function askConnection(): array
+    /**
+     * @param  array<string, string>  $values
+     * @return array<string, string> the values with secrets emptied, for .env.example
+     */
+    private function withoutSecrets(array $values): array
     {
-        $url = ElasticsearchUrl::parse(text(
-            label: 'Elasticsearch URL',
-            default: 'https://localhost:9200',
-            validate: function (string $value): ?string {
-                try {
-                    ElasticsearchUrl::parse($value);
+        foreach (array_keys($values) as $key) {
+            if (Str::endsWith($key, self::SECRET_SUFFIXES)) {
+                $values[$key] = '';
+            }
+        }
 
-                    return null;
-                } catch (InvalidArgumentException $e) {
-                    return $e->getMessage();
-                }
-            },
-        ));
-
-        $connection = [
-            'LOG_ELASTICSEARCH_HOST'   => $url['host'],
-            'LOG_ELASTICSEARCH_PORT'   => (string) $url['port'],
-            'LOG_ELASTICSEARCH_SCHEME' => $url['scheme'],
-        ];
-
-        return match (select('How does the app log in to Elasticsearch?', ['No login', 'Username and password', 'API key'], 'Username and password')) {
-            'Username and password' => $connection + [
-                'LOG_ELASTICSEARCH_USERNAME' => text('Elasticsearch username', required: true),
-                'LOG_ELASTICSEARCH_PASSWORD' => password('Elasticsearch password', required: true),
-            ],
-            'API key' => $connection + ['LOG_ELASTICSEARCH_API_KEY' => password('Elasticsearch API key', required: true)],
-            default   => $connection,
-        };
+        return $values;
     }
 
     /**
-     * Apply what was written to this process's config, so later steps use it.
+     * Apply the written switches to this process's config, so later steps use them.
      *
      * @param  array<string, string>  $switches
-     * @param  array<string, string>  $connection
      */
-    private function useWrittenValues(array $switches, array $connection): void
+    private function useWrittenSwitches(array $switches): void
     {
         foreach (self::FEATURES as $feature) {
             if (isset($switches[$feature['env']])) {
                 config([$feature['switch'] => $switches[$feature['env']] === 'true']);
             }
-        }
-
-        foreach ($connection as $key => $value) {
-            config([self::CONNECTION[$key] => $value]);
-        }
-
-        if ($connection !== []) {
-            $this->laravel->forgetInstance(LogElasticsearchClientInterface::class);
-        }
-    }
-
-    /**
-     * Create the lifecycle policy and the missing indexes, then report health. Steps that are skipped or stopped are
-     * left as commands; false only when the policy or an index step failed.
-     *
-     * @param  list<string>  $features
-     */
-    private function setUpElasticsearch(array $features): bool
-    {
-        $indexes = array_filter(array_map(fn (string $feature): ?string => self::FEATURES[$feature]['index'], array_combine($features, $features)));
-        $hosts   = implode(', ', array_map(
-            fn (array $host): string => ($host['scheme'] ?? 'https').'://'.($host['host'] ?? 'localhost').':'.($host['port'] ?? 9200),
-            (array) config('log_elasticsearch.hosts'),
-        ));
-
-        $skipped = match (true) {
-            (bool) $this->option('no-elasticsearch')                               => 'Skipped the Elasticsearch steps (--no-elasticsearch).',
-            $this->laravel->configurationIsCached()                                => 'Skipped the Elasticsearch steps: the config is cached, so the new settings do not apply yet. Run php artisan config:clear first.',
-            ! $this->laravel->make(LogElasticsearchClientInterface::class)->ping() => "Skipped the Elasticsearch steps: Elasticsearch at {$hosts} is not reachable. Check the LOG_ELASTICSEARCH_* settings in .env.",
-            default                                                                => null,
-        };
-
-        if ($skipped !== null) {
-            $this->warn($skipped);
-            $this->leaveCommands(['elastic-audit:lifecycle-policy', ...array_values($indexes)]);
-
-            return true;
-        }
-
-        $client = $this->laravel->make(LogElasticsearchClientInterface::class);
-
-        // create-index rolls an existing write alias over, so an index that is set up is left alone.
-        foreach ($indexes as $feature => $command) {
-            if ($client->existsAlias((string) config(self::FEATURES[$feature]['alias']))) {
-                $this->info(self::FEATURES[$feature]['label'].' index is already set up. To start a new index anyway, run php artisan '.str_replace(':create-index', ':rollover', $command));
-                unset($indexes[$feature]);
-            }
-        }
-
-        $steps = ['elastic-audit:lifecycle-policy', ...array_values($indexes)];
-        $count = count($indexes).(count($indexes) === 1 ? ' index' : ' indexes');
-
-        if ($this->input->isInteractive() && ! confirm("Create the lifecycle policy and {$count} on {$hosts}?")) {
-            $this->leaveCommands($steps);
-
-            return true;
-        }
-
-        foreach ($steps as $i => $step) {
-            if ($this->call($step) !== self::SUCCESS) {
-                $this->error('Stopped the Elasticsearch steps. Fix the error above, then run the commands listed below.');
-                $this->leaveCommands(array_slice($steps, $i));
-
-                return false;
-            }
-        }
-
-        $this->runHealth();
-
-        return true;
-    }
-
-    /**
-     * Show the health report and keep its problems for "What's left". It never changes the exit code.
-     */
-    private function runHealth(): void
-    {
-        $output = new BufferedOutput;
-        $this->runCommand('elastic-audit:health', ['--json' => true], $output);
-
-        foreach (json_decode($output->fetch(), true)['checks'] ?? [] as ['status' => $status, 'message' => $message]) {
-            $this->line($message, ['ok' => 'info', 'error' => 'error'][$status] ?? null);
-
-            if ($status === 'error') {
-                $this->left[] = "Health: {$message}";
-            }
-        }
-    }
-
-    /** @param  list<string>  $commands  Elasticsearch steps not run; health always follows them. */
-    private function leaveCommands(array $commands): void
-    {
-        foreach ([...$commands, 'elastic-audit:health'] as $command) {
-            $this->left[] = "php artisan {$command}";
         }
     }
 
