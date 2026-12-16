@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -184,10 +185,56 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         $forever = LogDataFactory::http(['retentionDays' => null, 'timestamp' => $twoDaysAgo]);
 
         $this->store()->writeMany([...$rows, $forever]);
+        $this->audit()->enableQueryLog();
 
-        $this->assertSame(1001, $this->store()->prune());
+        try {
+            $this->assertSame(1001, $this->store()->prune());
+
+            $deletes = array_values(array_filter(
+                $this->audit()->getQueryLog(),
+                static fn (array $entry): bool => str_starts_with(strtolower(ltrim($entry['query'])), 'delete'),
+            ));
+        } finally {
+            $this->audit()->disableQueryLog();
+            $this->audit()->flushQueryLog();
+        }
+
+        // Each delete names at most 1,000 ids, so no single statement holds its locks for long.
+        $this->assertGreaterThanOrEqual(2, count($deletes));
+
+        foreach ($deletes as $delete) {
+            $this->assertLessThanOrEqual(1000, count($delete['bindings']));
+        }
+
+        $this->assertSame(1001, array_sum(array_map(static fn (array $delete): int => count($delete['bindings']), $deletes)));
         $this->assertSame([$forever->eventId], array_column($this->store()->search([])['hits'], 'event_id'));
         $this->assertSame(0, $this->store()->prune());
+    }
+
+    public function test_search_skips_a_row_pruned_between_its_page_of_ids_and_their_documents(): void
+    {
+        $newest = LogDataFactory::http(['timestamp' => '2026-12-16T12:00:00.000Z']);
+        $pruned = LogDataFactory::http(['timestamp' => '2026-12-16T11:00:00.000Z']);
+        $oldest = LogDataFactory::http(['timestamp' => '2026-12-16T10:00:00.000Z']);
+
+        $this->store()->writeMany([$newest, $pruned, $oldest]);
+
+        // As soon as the page of ids is read, a prune running alongside deletes one of its rows.
+        $deleted = false;
+
+        $this->audit()->listen(function (QueryExecuted $query) use (&$deleted, $pruned): void {
+            if (! $deleted && $query->connectionName === $this->auditConnection && str_contains($query->sql, ' limit ')) {
+                $deleted = true;
+
+                $this->audit()->table('audit_http_logs')->where('event_id', $pruned->eventId)->delete();
+            }
+        });
+
+        $result = $this->store()->search([]);
+
+        $this->assertTrue($deleted, 'No page of ids was read.');
+        $this->assertSame(3, $result['total']);
+        $this->assertSame([$newest->eventId, $oldest->eventId], array_column($result['hits'], 'event_id'));
     }
 
     #[Group('overview')]

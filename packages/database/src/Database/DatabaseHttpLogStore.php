@@ -160,11 +160,16 @@ final class DatabaseHttpLogStore implements HttpLogStore
             ->all();
 
         $rows = $ids === [] ? [] : $this->query()->whereIn('id', $ids)->get(['id', 'event_id', 'document'])->keyBy('id')->all();
+        $hits = [];
 
-        return [
-            'hits'  => array_map(fn (int|string $id): array => $this->hit($rows[$id]), $ids),
-            'total' => $total,
-        ];
+        // In the sorted order. A row pruned since its id was read is left out.
+        foreach ($ids as $id) {
+            if (isset($rows[$id])) {
+                $hits[] = $this->hit($rows[$id]);
+            }
+        }
+
+        return ['hits' => $hits, 'total' => $total];
     }
 
     public function find(string $eventId): ?array
