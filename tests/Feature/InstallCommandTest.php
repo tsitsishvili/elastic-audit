@@ -569,6 +569,27 @@ class InstallCommandTest extends TestCase
         $this->assertTrue(Schema::hasTable('audit_activity_logs'));
     }
 
+    public function test_failed_migrate_exits_with_one_and_lists_what_is_left(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->bindUntouchableClient();
+        $this->useMemoryDatabase();
+        config(['http_logs.enabled' => false, 'audit_database.connection' => 'missing']);
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::ACTIVITY_STORAGE, 'database', self::STORAGE_CHOICES)
+            ->expectsConfirmation(self::MIGRATE, 'yes')
+            ->expectsOutputToContain('Database connection [missing] not configured.')
+            ->expectsOutputToContain('Stopped the database steps.')
+            ->expectsOutputToContain("What's left:")
+            ->expectsOutputToContain('php artisan migrate')
+            ->expectsOutputToContain('php artisan elastic-audit:health')
+            ->expectsOutputToContain('ActivityLoggable')
+            ->assertExitCode(1);
+
+        $this->assertSame('database', $this->env('.env')['ACTIVITY_LOGS_DRIVER']);
+    }
+
     public function test_elasticsearch_sets_up_only_its_features(): void
     {
         $this->skipWithoutEnvWriter();
