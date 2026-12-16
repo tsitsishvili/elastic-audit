@@ -64,7 +64,7 @@ abstract class ActivityLogStoreContractTest extends TestCase
     }
 
     /**
-     * @param  array<string, string>  $filters
+     * @param  array<string, mixed>  $filters
      * @param  array<string, mixed>  $kept  Factory overrides for the row the filters keep.
      * @param  array<string, mixed>  $dropped  Factory overrides for the row they drop.
      */
@@ -86,7 +86,7 @@ abstract class ActivityLogStoreContractTest extends TestCase
     /**
      * One case per activity filter key: the filters, then the overrides of the row they keep and of the row they drop.
      *
-     * @return iterable<string, array{array<string, string>, array<string, mixed>, array<string, mixed>}>
+     * @return iterable<string, array{array<string, mixed>, array<string, mixed>, array<string, mixed>}>
      */
     public static function filters(): iterable
     {
@@ -122,6 +122,11 @@ abstract class ActivityLogStoreContractTest extends TestCase
 
         yield 'success (true)' => [['success' => '1'], [], ['success' => false]];
 
+        // The MCP tools pass validated booleans rather than query-string text.
+        yield 'success (native false)' => [['success' => false], ['success' => false], []];
+
+        yield 'success (native true)' => [['success' => true], [], ['success' => false]];
+
         yield 'exclude_action_prefix' => [['exclude_action_prefix' => 'internal.'], [], ['action' => 'internal.ping']];
 
         yield 'from' => [
@@ -136,11 +141,33 @@ abstract class ActivityLogStoreContractTest extends TestCase
             ['timestamp' => '2026-12-16T11:00:00.000Z'],
         ];
 
+        // A `to` that stops at the minute covers that whole minute.
+        yield 'to (minute precision)' => [
+            ['to' => '2026-12-16T10:00'],
+            ['timestamp' => '2026-12-16T10:00:30.000Z'],
+            ['timestamp' => '2026-12-16T10:01:00.000Z'],
+        ];
+
         // 14:00 in Tbilisi (UTC+4) is 10:00Z. Read as UTC, the same bound would keep both rows.
         yield 'timezone' => [
             ['to' => '2026-12-16T14:00', 'timezone' => 'Asia/Tbilisi'],
             ['timestamp' => '2026-12-16T09:30:00.000Z'],
             ['timestamp' => '2026-12-16T12:30:00.000Z'],
+        ];
+
+        // The offset in the value wins over the timezone filter: 14:00+04:00 is 10:00Z, 14:00 in New York is 19:00Z.
+        yield 'from (with an offset)' => [
+            ['from' => '2026-12-16T14:00:00.000+04:00', 'timezone' => 'America/New_York'],
+            ['timestamp' => '2026-12-16T10:00:00.000Z'],
+            ['timestamp' => '2026-12-16T09:59:59.999Z'],
+        ];
+
+        // Elasticsearch rounds a `to` up over the units it leaves out, with an offset or without, so a bound
+        // without milliseconds covers the whole second. The dashboard's preset ranges send this form.
+        yield 'to (with an offset, no milliseconds)' => [
+            ['to' => '2026-12-16T14:00:00+04:00', 'timezone' => 'America/New_York'],
+            ['timestamp' => '2026-12-16T10:00:00.500Z'],
+            ['timestamp' => '2026-12-16T10:00:01.000Z'],
         ];
     }
 
