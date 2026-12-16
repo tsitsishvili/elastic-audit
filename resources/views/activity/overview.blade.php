@@ -6,27 +6,21 @@
 
 @section('content')
 @php
-    $aggs    = $metrics['aggs'] ?? [];
-    $total   = $metrics['total'] ?? 0;
+    $total        = $overview->total;
+    $successCount = $overview->successCount;
+    $failureCount = $overview->failureCount;
 
-    $successBuckets = collect($aggs['success']['buckets'] ?? []);
-    $successCount   = $successBuckets->firstWhere('key_as_string', 'true')['doc_count'] ?? 0;
-    $failureCount   = $successBuckets->firstWhere('key_as_string', 'false')['doc_count'] ?? 0;
-
-    $topActions = collect($aggs['by_action']['buckets'] ?? [])->take(10);
-    $topActors  = collect($aggs['by_actor']['buckets'] ?? []);
-    $actionMax  = (int) ($topActions->max('doc_count') ?: 1);
-    $actorMax   = (int) ($topActors->max('doc_count') ?: 1);
+    $topActions = collect($overview->actions)->take(10);
+    $topActors  = collect($overview->actorTypes);
+    $actionMax  = (int) ($topActions->max('count') ?: 1);
+    $actorMax   = (int) ($topActors->max() ?: 1);
 
     // Time series feeding the "Activity over time" chart (success vs failed per bucket).
-    $timeBuckets = $aggs['over_time']['buckets'] ?? [];
-    $chartLabels = array_map(fn ($b) => $b['key_as_string'] ?? (string) ($b['key'] ?? ''), $timeBuckets);
+    $timeBuckets = $overview->buckets;
+    $chartLabels = array_map(fn ($b) => $b->start, $timeBuckets);
 
-    $bucketSuccess = static fn (array $b, string $key): int
-        => (int) (collect($b['success']['buckets'] ?? [])->firstWhere('key_as_string', $key)['doc_count'] ?? 0);
-
-    $seriesSuccess = array_map(fn ($b) => $bucketSuccess($b, 'true'), $timeBuckets);
-    $seriesFailure = array_map(fn ($b) => $bucketSuccess($b, 'false'), $timeBuckets);
+    $seriesSuccess = array_map(fn ($b) => $b->successCount, $timeBuckets);
+    $seriesFailure = array_map(fn ($b) => $b->failureCount, $timeBuckets);
 
     $successRate = $total > 0 ? round($successCount / $total * 100, 1) : 0.0;
     $failureRate = $total > 0 ? round($failureCount / $total * 100, 1) : 0.0;
@@ -47,7 +41,7 @@
         ['label' => 'Total events', 'value' => number_format($total), 'sub' => $rangeSub, 'accent' => 'text-slate-900 dark:text-slate-100', 'link' => $logsLink()],
         ['label' => 'Success rate', 'value' => $successRate . '%', 'sub' => number_format($successCount) . ' ok', 'accent' => 'text-emerald-600', 'link' => $logsLink(['success' => 'true'])],
         ['label' => 'Failed', 'value' => number_format($failureCount), 'sub' => $failureRate . '% of events', 'accent' => 'text-red-600', 'link' => $logsLink(['success' => 'false'])],
-        ['label' => 'Top actions', 'value' => number_format((int) ($aggs['distinct_actions']['value'] ?? $topActions->count())), 'sub' => 'distinct actions', 'accent' => 'text-indigo-600', 'link' => $logsLink()],
+        ['label' => 'Top actions', 'value' => number_format($overview->distinctActions), 'sub' => 'distinct actions', 'accent' => 'text-indigo-600', 'link' => $logsLink()],
     ];
 @endphp
 
@@ -121,14 +115,14 @@
         @forelse($topActions as $bucket)
             <div>
                 <div class="mb-1 flex items-center justify-between gap-3 text-xs">
-                    <a href="{{ route('activity-logs.logs.index', ['action' => $bucket['key']]) }}"
+                    <a href="{{ route('activity-logs.logs.index', ['action' => $bucket['action']]) }}"
                        class="min-w-0 truncate font-mono text-indigo-600 hover:underline dark:text-indigo-400">
-                        {{ $bucket['key'] }}
+                        {{ $bucket['action'] }}
                     </a>
-                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($bucket['doc_count']) }}</span>
+                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($bucket['count']) }}</span>
                 </div>
                 <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                    <div class="h-full rounded-full bg-indigo-500" style="width: {{ round($bucket['doc_count'] / $actionMax * 100, 1) }}%"></div>
+                    <div class="h-full rounded-full bg-indigo-500" style="width: {{ round($bucket['count'] / $actionMax * 100, 1) }}%"></div>
                 </div>
             </div>
         @empty
@@ -141,17 +135,17 @@
     <div class="ea-panel rounded-lg border p-4">
         <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">By actor type</h2>
         <div class="mt-4 space-y-3">
-        @forelse($topActors as $bucket)
+        @forelse($topActors as $actorType => $count)
             <div>
                 <div class="mb-1 flex items-center justify-between text-xs">
-                    <a href="{{ route('activity-logs.logs.index', ['actor_type' => $bucket['key']]) }}"
+                    <a href="{{ route('activity-logs.logs.index', ['actor_type' => $actorType]) }}"
                        class="text-indigo-600 hover:underline dark:text-indigo-400">
-                        {{ $bucket['key'] }}
+                        {{ $actorType }}
                     </a>
-                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($bucket['doc_count']) }}</span>
+                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($count) }}</span>
                 </div>
                 <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                    <div class="h-full rounded-full bg-violet-500" style="width: {{ round($bucket['doc_count'] / $actorMax * 100, 1) }}%"></div>
+                    <div class="h-full rounded-full bg-violet-500" style="width: {{ round($count / $actorMax * 100, 1) }}%"></div>
                 </div>
             </div>
         @empty
