@@ -244,6 +244,32 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
     }
 
     #[Group('overview')]
+    public function test_overview_memory_does_not_grow_with_the_slots_that_have_rows(): void
+    {
+        // Two years with a 2xx and a 5xx request in every 15 minutes, a quiet app that is never idle: 70,080 slots and
+        // 140,160 rows. Held as PHP objects, a row per slot and status class costs about 600 bytes (some 90 MB in all),
+        // and 16 MB leaves under 120 bytes a row, so only an overview that keeps nothing per slot stays under it. What
+        // it does use is a fixed amount and, on MySQL, the driver's buffer of one row per slot (about 3 MB here).
+        $first = CarbonImmutable::parse('2024-12-16T00:00:00Z');
+        $slots = 2 * 365 * 96;
+
+        $this->seedSlots($first, $slots, ['2xx', '5xx']);
+
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $overview = $this->store()->overview(['timezone' => 'UTC', 'interval' => '1d']);
+
+        $growth = memory_get_peak_usage() - $before;
+
+        $this->assertSame(2 * $slots, $overview->total);
+        $this->assertSame(['2xx' => $slots, '5xx' => $slots], $overview->statusClasses);
+        $this->assertCount(730, $overview->buckets);
+        $this->assertLessThan(16 * 1024 * 1024, $growth, sprintf('The overview grew memory by %.1f MB.', $growth / 1024 / 1024));
+    }
+
+    #[Group('overview')]
     public function test_overview_refuses_a_window_with_too_many_buckets_before_reading_rows(): void
     {
         $this->store()->write(LogDataFactory::http());
@@ -315,6 +341,42 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         $this->assertInstanceOf(DatabaseHttpLogStore::class, $store);
 
         return $store;
+    }
+
+    /**
+     * Inserts one row per status class in each of $slots consecutive 15-minute slots from $first, straight into the
+     * table in large statements, which is far faster than writing logs through the store.
+     *
+     * @param  list<string>  $classes
+     */
+    private function seedSlots(CarbonImmutable $first, int $slots, array $classes): void
+    {
+        $rows = [];
+
+        for ($slot = 0; $slot < $slots; $slot++) {
+            $occurredAt = gmdate('Y-m-d H:i:s', $first->getTimestamp() + $slot * 900).'.000';
+
+            foreach ($classes as $class) {
+                $rows[] = [
+                    'event_id'          => "slot-{$slot}-{$class}",
+                    'occurred_at'       => $occurredAt,
+                    'http_status_class' => $class,
+                    'http_latency_ms'   => 100,
+                    'success'           => $class === '2xx',
+                    'http_timed_out'    => false,
+                    'document'          => '{}',
+                ];
+            }
+
+            if (count($rows) >= 1000) {
+                $this->audit()->table('audit_http_logs')->insert($rows);
+                $rows = [];
+            }
+        }
+
+        if ($rows !== []) {
+            $this->audit()->table('audit_http_logs')->insert($rows);
+        }
     }
 
     private function audit(): Connection

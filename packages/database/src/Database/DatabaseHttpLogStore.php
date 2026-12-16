@@ -7,7 +7,7 @@ namespace Tsitsishvili\ElasticAudit\Database;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 use stdClass;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
@@ -65,6 +65,9 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     /** Providers in the overview, as many as the Elasticsearch store lists. */
     private const OVERVIEW_PROVIDERS = 20;
+
+    /** Status classes in the overview, as many as the Elasticsearch store lists. */
+    private const OVERVIEW_STATUS_CLASSES = 10;
 
     /** A time bucket's totals before any slot is folded into it. */
     private const EMPTY_BUCKET = ['count' => 0, 'status_classes' => [], 'latency_sum' => 0, 'latency_count' => 0];
@@ -190,18 +193,24 @@ final class DatabaseHttpLogStore implements HttpLogStore
             TimeBuckets::ensureWithinLimit($from, $to, $interval, $timezone);
         }
 
-        $total         = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
-        $statusClasses = [];
-        $totals        = [];
-        $slotBuckets   = [];
+        [$statusClasses, $directions] = $this->classesAndDirections($filters);
 
-        foreach ($this->slots($filters) as $slot) {
+        $classes   = array_map(strval(...), array_keys($statusClasses));
+        $total     = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
+        $totals    = [];
+        $firstSlot = $lastSlot = null;
+
+        // Each slot's row is folded as it streams in, so nothing is kept per slot.
+        foreach ($this->slots($filters, $classes) as $slot) {
             $time      = (int) $slot->slot_start;
-            $start     = $slotBuckets[$time] ??= TimeBuckets::startFor(CarbonImmutable::createFromTimestampUTC($time), $interval, $timezone);
+            $start     = TimeBuckets::startFor(CarbonImmutable::createFromTimestampUTC($time), $interval, $timezone);
             $bucket    = $totals[$start] ?? self::EMPTY_BUCKET;
             $hits      = (int) $slot->hits;
             $latency   = (int) $slot->latency_sum;
             $latencies = (int) $slot->latency_count;
+
+            $firstSlot = $firstSlot === null ? $time : min($firstSlot, $time);
+            $lastSlot  = $lastSlot === null ? $time : max($lastSlot, $time);
 
             $total += $hits;
             $successCount += (int) $slot->successes;
@@ -214,11 +223,12 @@ final class DatabaseHttpLogStore implements HttpLogStore
             $bucket['latency_count'] += $latencies;
 
             // A request without a status (one that timed out) counts in its bucket but in no status class.
-            if ($slot->http_status_class !== null) {
-                $class = (string) $slot->http_status_class;
+            foreach ($classes as $i => $class) {
+                $classHits = (int) $slot->{"class_{$i}"};
 
-                $statusClasses[$class]            = ($statusClasses[$class] ?? 0) + $hits;
-                $bucket['status_classes'][$class] = ($bucket['status_classes'][$class] ?? 0) + $hits;
+                if ($classHits > 0) {
+                    $bucket['status_classes'][$class] = ($bucket['status_classes'][$class] ?? 0) + $classHits;
+                }
             }
 
             $totals[$start] = $bucket;
@@ -226,14 +236,14 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
         return new HttpLogOverview(
             total: $total,
-            statusClasses: self::ranked($statusClasses),
+            statusClasses: $statusClasses,
             successCount: $successCount,
             timeoutCount: $timeoutCount,
-            directions: $this->directions($filters),
+            directions: $directions,
             latencyAvgMs: self::average($latencySum, $latencyCount),
             latencyP95Ms: $this->latencyP95($filters, $latencyCount),
             providers: $this->providers($filters),
-            buckets: $this->buckets($from, $to, $totals, array_keys($slotBuckets), $interval, $timezone),
+            buckets: $this->buckets($from, $to, $totals, $firstSlot, $lastSlot, $interval, $timezone),
         );
     }
 
@@ -305,51 +315,67 @@ final class DatabaseHttpLogStore implements HttpLogStore
     }
 
     /**
-     * The filtered rows counted per 15-minute UTC slot and status class, with their latency sums and counts and their
-     * success and timeout counts. The overview's totals and time buckets are folded from these in PHP, so one scan
-     * serves them all and only counts and sums leave the database. Averages are taken from sums, because MySQL's AVG() of an
-     * integer column keeps only four decimals.
+     * Requests per status class (the top ten) and per direction, each most first, from one scan grouped by both. The
+     * classes found are the ones the slot query counts.
      *
      * @param  array<string, mixed>  $filters
-     * @return Collection<int, stdClass>
+     * @return array{0: array<string, int>, 1: array<string, int>}
      */
-    private function slots(array $filters): Collection
+    private function classesAndDirections(array $filters): array
     {
-        $epoch = EpochExpression::for($this->connection, 'occurred_at');
-        $slot  = "{$epoch} - {$epoch} % ".self::SLOT_SECONDS;
+        $classes = $directions = [];
 
-        return $this->filtered($filters)
-            ->selectRaw("{$slot} as slot_start, http_status_class, count(*) as hits")
-            ->selectRaw('sum(http_latency_ms) as latency_sum, count(http_latency_ms) as latency_count')
-            ->selectRaw('sum(case when success then 1 else 0 end) as successes')
-            ->selectRaw('sum(case when http_timed_out then 1 else 0 end) as timeouts')
-            ->groupByRaw("{$slot}, http_status_class")
-            ->get();
-    }
-
-    /**
-     * Requests per direction, most first. There are only two directions, so unlike providers they need no cap.
-     *
-     * @param  array<string, mixed>  $filters
-     * @return array<string, int>
-     */
-    private function directions(array $filters): array
-    {
-        $directions = [];
-
+        // At most one row per pair of values, a handful in all.
         $rows = $this->filtered($filters)
-            ->whereNotNull('direction')
-            ->selectRaw('direction, count(*) as hits')
-            ->groupBy('direction')
-            ->orderByDesc('hits')
-            ->orderBy('direction')
+            ->selectRaw('http_status_class, direction, count(*) as hits')
+            ->groupBy('http_status_class', 'direction')
             ->get();
 
         foreach ($rows as $row) {
-            $directions[(string) $row->direction] = (int) $row->hits;
+            $class     = $row->http_status_class === null ? null : (string) $row->http_status_class;
+            $direction = $row->direction === null ? null : (string) $row->direction;
+
+            if ($class !== null) {
+                $classes[$class] = ($classes[$class] ?? 0) + (int) $row->hits;
+            }
+
+            if ($direction !== null) {
+                $directions[$direction] = ($directions[$direction] ?? 0) + (int) $row->hits;
+            }
         }
 
-        return $directions;
+        return [array_slice(self::ranked($classes), 0, self::OVERVIEW_STATUS_CLASSES, true), self::ranked($directions)];
+    }
+
+    /**
+     * The filtered rows counted per 15-minute UTC slot, with their latency sums and counts, their success and timeout
+     * counts, and a count for each of $classes (`class_0`, `class_1`...). The overview's totals and time buckets are
+     * folded from these in PHP, so one scan serves them all and only counts and sums leave the database. Averages are
+     * taken from sums, because MySQL's AVG() of an integer column keeps only four decimals.
+     *
+     * Each slot is one row, and the rows are streamed, because there is one for every slot with rows: some 35,000 for
+     * each year an app is never idle. Held in memory, they would cost memory in step with the span of the data. Only
+     * MySQL's driver still buffers the result, at about 50 bytes a slot (some 1.7 MB for each such year).
+     *
+     * @param  array<string, mixed>  $filters
+     * @param  list<string>  $classes
+     * @return LazyCollection<int, stdClass>
+     */
+    private function slots(array $filters, array $classes): LazyCollection
+    {
+        $epoch = EpochExpression::for($this->connection, 'occurred_at');
+        $slot  = "{$epoch} - {$epoch} % ".self::SLOT_SECONDS;
+        $query = $this->filtered($filters)
+            ->selectRaw("{$slot} as slot_start, count(*) as hits")
+            ->selectRaw('sum(http_latency_ms) as latency_sum, count(http_latency_ms) as latency_count')
+            ->selectRaw('sum(case when success then 1 else 0 end) as successes')
+            ->selectRaw('sum(case when http_timed_out then 1 else 0 end) as timeouts');
+
+        foreach ($classes as $i => $class) {
+            $query->selectRaw("sum(case when http_status_class = ? then 1 else 0 end) as class_{$i}", [$class]);
+        }
+
+        return $query->groupByRaw($slot)->cursor();
     }
 
     /**
@@ -408,12 +434,13 @@ final class DatabaseHttpLogStore implements HttpLogStore
      * @param  ?CarbonImmutable  $from  the `from` filter as FilterRange::histogramBounds() reads it
      * @param  ?CarbonImmutable  $to  the `to` filter as FilterRange::histogramBounds() reads it
      * @param  array<string, array{count: int, status_classes: array<string, int>, latency_sum: int, latency_count: int}>  $totals  by bucket start
-     * @param  list<int>  $slotTimes  Unix timestamps of the slots with rows
+     * @param  ?int  $firstSlot  Unix timestamp of the first slot with rows
+     * @param  ?int  $lastSlot  Unix timestamp of the last slot with rows
      * @return list<HttpLogOverviewBucket>
      */
-    private function buckets(?CarbonImmutable $from, ?CarbonImmutable $to, array $totals, array $slotTimes, string $interval, string $timezone): array
+    private function buckets(?CarbonImmutable $from, ?CarbonImmutable $to, array $totals, ?int $firstSlot, ?int $lastSlot, string $interval, string $timezone): array
     {
-        $times = $slotTimes;
+        $times = $firstSlot === null || $lastSlot === null ? [] : [$firstSlot, $lastSlot];
 
         if ($from !== null && $to !== null && $from <= $to) {
             array_push($times, $from->getTimestamp(), $to->getTimestamp());
