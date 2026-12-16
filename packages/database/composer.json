@@ -2,7 +2,25 @@
     "name": "tsitsishvili/audit-database",
     "description": "The database storage driver for Elastic Audit: HTTP and activity audit logs in MySQL, MariaDB, PostgreSQL or SQLite.",
     "type": "library",
+    "keywords": [
+        "laravel",
+        "audit",
+        "audit-log",
+        "activity-log",
+        "http-logging",
+        "mysql",
+        "mariadb",
+        "postgresql",
+        "sqlite"
+    ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "tsitsishvili",
+            "email": "torniketsitsishvili@gmail.com",
+            "role": "Maintainer"
+        }
+    ],
     "require": {
         "php": "^8.2",
         "tsitsishvili/audit-core": "self.version"
@@ -18,5 +36,7 @@
                 "Tsitsishvili\\ElasticAudit\\Database\\DatabaseServiceProvider"
             ]
         }
-    }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
 }

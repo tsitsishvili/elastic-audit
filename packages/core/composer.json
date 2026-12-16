@@ -2,7 +2,24 @@
     "name": "tsitsishvili/audit-core",
     "description": "The core of Elastic Audit: HTTP and activity audit logging for Laravel with redaction, queued writes, dashboards and an MCP server, stored through a pluggable storage driver.",
     "type": "library",
+    "keywords": [
+        "laravel",
+        "audit",
+        "audit-log",
+        "audit-trail",
+        "activity-log",
+        "http-logging",
+        "redaction",
+        "dashboard"
+    ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "tsitsishvili",
+            "email": "torniketsitsishvili@gmail.com",
+            "role": "Maintainer"
+        }
+    ],
     "require": {
         "php": "^8.2",
         "laravel/framework": "^12.0 || ^13.0",
@@ -28,5 +45,7 @@
                 "ActivityLog": "Tsitsishvili\\ElasticAudit\\Facades\\ActivityLog"
             }
         }
-    }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
 }

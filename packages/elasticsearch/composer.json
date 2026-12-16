@@ -2,7 +2,25 @@
     "name": "tsitsishvili/audit-elasticsearch",
     "description": "The Elasticsearch storage driver for Elastic Audit, with index management and application performance monitoring: metrics, traces and profiles.",
     "type": "library",
+    "keywords": [
+        "laravel",
+        "elasticsearch",
+        "audit",
+        "audit-log",
+        "apm",
+        "metrics",
+        "traces",
+        "profiling",
+        "observability"
+    ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "tsitsishvili",
+            "email": "torniketsitsishvili@gmail.com",
+            "role": "Maintainer"
+        }
+    ],
     "require": {
         "php": "^8.2",
         "tsitsishvili/audit-core": "self.version",
@@ -24,5 +42,7 @@
                 "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider"
             ]
         }
-    }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
 }
