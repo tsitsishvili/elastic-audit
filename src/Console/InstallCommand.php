@@ -9,7 +9,6 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\StorageInstaller;
-use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
@@ -112,7 +111,7 @@ class InstallCommand extends Command
         $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures() : $flagged);
         $installer = $this->storageInstaller();
 
-        $this->publishFiles($features);
+        $this->publishFiles($features, $installer);
         $this->writeEnvironment($features, checklist: $flagged === [], installer: $installer);
         $succeeded = $installer === null || $installer->setUp($this, $features);
         $this->printWhatsLeft($features);
@@ -230,17 +229,21 @@ class InstallCommand extends Command
         return array_values(array_intersect(array_keys(self::FEATURES), $features));
     }
 
-    /** @param  list<string>  $features */
-    private function publishFiles(array $features): void
+    /**
+     * Publish the storage's config (tag elastic-audit-{driver}), each feature's files and the dashboard assets.
+     *
+     * @param  list<string>  $features
+     */
+    private function publishFiles(array $features, ?StorageInstaller $installer): void
     {
         $tags = array_values(array_filter([
-            'elastic-audit-elasticsearch',
+            $installer === null ? null : 'elastic-audit-'.$installer->driver(),
             ...array_map(fn (string $feature): ?string => self::FEATURES[$feature]['tag'], $features),
             array_intersect($features, self::DASHBOARD_FEATURES) !== [] ? 'elastic-audit-assets' : null,
         ]));
 
         $targets = array_merge(...array_map(
-            fn (string $tag): array => array_values(ServiceProvider::pathsToPublish(ElasticAuditServiceProvider::class, $tag)),
+            fn (string $tag): array => array_values(ServiceProvider::pathsToPublish(null, $tag)),
             $tags,
         ));
         $existed = array_values(array_filter($targets, 'file_exists'));

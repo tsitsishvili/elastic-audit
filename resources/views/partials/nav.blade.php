@@ -21,7 +21,8 @@
         ],
         'metrics' => [
             'label'   => 'Performance',
-            'enabled' => (bool) config('elastic_audit_metrics.dashboard.enabled', false),
+            // The Elasticsearch provider registers these routes; without it there is nothing to link to.
+            'enabled' => (bool) config('elastic_audit_metrics.dashboard.enabled', false) && \Illuminate\Support\Facades\Route::has('elastic-audit-metrics.overview'),
             'route'   => 'elastic-audit-metrics.overview',
             'tabs'    => [
                 ['label' => 'Overview',     'route' => 'elastic-audit-metrics.overview',     'match' => 'elastic-audit-metrics.overview'],
@@ -78,7 +79,7 @@
     </div>
 
     {{-- Jump to a trace, request or event by ID. --}}
-    @if (app(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::class)->enabled(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::METRICS))
+    @if (app(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::class)->enabled(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::METRICS) && \Illuminate\Support\Facades\Route::has('elastic-audit-metrics.find'))
         <form method="GET" action="{{ route('elastic-audit-metrics.find', [], false) }}" role="search"
               :class="{ 'max-lg:block': open }" class="hidden px-3 pb-3 lg:block">
             <input type="search" name="id" required placeholder="Find trace or request ID…" aria-label="Find trace or request ID"

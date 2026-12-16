@@ -3,7 +3,8 @@
     $traceId  = $traceId ?? null;
     $linkable = is_string($traceId)
         && preg_match('/^[a-f0-9]{32}$/', $traceId) === 1
-        && app(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::class)->enabled(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::METRICS);
+        && app(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::class)->enabled(\Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess::METRICS)
+        && \Illuminate\Support\Facades\Route::has('elastic-audit-metrics.traces.show');
 @endphp
 @if ($linkable)
     <a href="{{ route('elastic-audit-metrics.traces.show', $traceId, false) }}" onclick="event.stopPropagation()"
