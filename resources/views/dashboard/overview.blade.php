@@ -5,48 +5,40 @@
 @section('title', 'Overview · Third-Party HTTP Logs')
 
 @php
-    $aggs  = $metrics['aggs'] ?? [];
-    $total = $metrics['total'] ?? 0;
+    $total = $overview->total;
 
-    $statusMap = collect($aggs['by_status_class']['buckets'] ?? [])->pluck('doc_count', 'key');
-    $c2xx = (int) ($statusMap['2xx'] ?? 0);
-    $c3xx = (int) ($statusMap['3xx'] ?? 0);
-    $c4xx = (int) ($statusMap['4xx'] ?? 0);
-    $c5xx = (int) ($statusMap['5xx'] ?? 0);
+    $c2xx = (int) ($overview->statusClasses['2xx'] ?? 0);
+    $c3xx = (int) ($overview->statusClasses['3xx'] ?? 0);
+    $c4xx = (int) ($overview->statusClasses['4xx'] ?? 0);
+    $c5xx = (int) ($overview->statusClasses['5xx'] ?? 0);
 
-    $successCount = (int) collect($aggs['success']['buckets'] ?? [])
-        ->filter(fn ($b) => ($b['key'] ?? null) === 1 || ($b['key_as_string'] ?? '') === 'true')
-        ->sum('doc_count');
-    $successRate = $total > 0 ? round($successCount / $total * 100, 1) : 0.0;
+    $successCount = $overview->successCount;
+    $successRate  = $total > 0 ? round($successCount / $total * 100, 1) : 0.0;
 
-    $avgLatency = isset($aggs['latency']['avg']) ? (int) round($aggs['latency']['avg']) : null;
-    $p95Latency = isset($aggs['latency_pct']['values']['95.0']) && $aggs['latency_pct']['values']['95.0'] !== null
-        ? (int) round($aggs['latency_pct']['values']['95.0'])
-        : null;
+    $avgLatency = $overview->latencyAvgMs !== null ? (int) round($overview->latencyAvgMs) : null;
+    $p95Latency = $overview->latencyP95Ms !== null ? (int) round($overview->latencyP95Ms) : null;
 
-    $providerBuckets = $aggs['by_provider']['buckets'] ?? [];
-    $providerMax     = collect($providerBuckets)->max('doc_count') ?: 1;
+    $providerBuckets = $overview->providers;
+    $providerMax     = collect($providerBuckets)->max('count') ?: 1;
 
     $statusColors = ['2xx' => 'bg-emerald-500', '3xx' => 'bg-sky-500', '4xx' => 'bg-amber-500', '5xx' => 'bg-red-500'];
     $statusOrder  = ['2xx' => $c2xx, '3xx' => $c3xx, '4xx' => $c4xx, '5xx' => $c5xx];
     $statusTotal  = max(1, array_sum($statusOrder));
 
-    $timeBuckets = $aggs['over_time']['buckets'] ?? [];
-    $chartLabels = array_map(fn ($b) => $b['key_as_string'] ?? (string) ($b['key'] ?? ''), $timeBuckets);
+    $timeBuckets = $overview->buckets;
+    $chartLabels = array_map(fn ($b) => $b->start, $timeBuckets);
 
     // Per-bucket series feeding the Volume / Latency / Errors mini-charts.
-    $bucketStatus = static fn (array $b, string $class): int
-        => (int) (collect($b['by_status_class']['buckets'] ?? [])->firstWhere('key', $class)['doc_count'] ?? 0);
-
-    $series2xx       = array_map(fn ($b) => $bucketStatus($b, '2xx'), $timeBuckets);
-    $series3xx       = array_map(fn ($b) => $bucketStatus($b, '3xx'), $timeBuckets);
-    $series4xx       = array_map(fn ($b) => $bucketStatus($b, '4xx'), $timeBuckets);
-    $series5xx       = array_map(fn ($b) => $bucketStatus($b, '5xx'), $timeBuckets);
-    $seriesLatAvg    = array_map(fn ($b) => isset($b['latency_avg']['value']) ? (int) round($b['latency_avg']['value']) : null, $timeBuckets);
-    $seriesLatP95    = array_map(fn ($b) => isset($b['latency_p95']['values']['95.0']) && $b['latency_p95']['values']['95.0'] !== null ? (int) round($b['latency_p95']['values']['95.0']) : null, $timeBuckets);
-    $seriesErrorRate = array_map(function ($b) use ($bucketStatus) {
-        $count = (int) ($b['doc_count'] ?? 0);
-        return $count > 0 ? round(($bucketStatus($b, '4xx') + $bucketStatus($b, '5xx')) / $count * 100, 1) : 0;
+    $series2xx       = array_map(fn ($b) => (int) ($b->statusClasses['2xx'] ?? 0), $timeBuckets);
+    $series3xx       = array_map(fn ($b) => (int) ($b->statusClasses['3xx'] ?? 0), $timeBuckets);
+    $series4xx       = array_map(fn ($b) => (int) ($b->statusClasses['4xx'] ?? 0), $timeBuckets);
+    $series5xx       = array_map(fn ($b) => (int) ($b->statusClasses['5xx'] ?? 0), $timeBuckets);
+    $seriesLatAvg    = array_map(fn ($b) => $b->latencyAvgMs !== null ? (int) round($b->latencyAvgMs) : null, $timeBuckets);
+    $seriesLatP95    = array_map(fn ($b) => $b->latencyP95Ms !== null ? (int) round($b->latencyP95Ms) : null, $timeBuckets);
+    $seriesErrorRate = array_map(function ($b) {
+        return $b->count > 0
+            ? round((((int) ($b->statusClasses['4xx'] ?? 0)) + ((int) ($b->statusClasses['5xx'] ?? 0))) / $b->count * 100, 1)
+            : 0;
     }, $timeBuckets);
 
     $hasData = $total > 0;
@@ -58,18 +50,17 @@
     $errorCount = $c4xx + $c5xx;
 
     // Direction split (incoming vs outgoing).
-    $directionMap = collect($aggs['by_direction']['buckets'] ?? [])->pluck('doc_count', 'key');
-    $dirOut       = (int) ($directionMap['outgoing'] ?? 0);
-    $dirIn        = (int) ($directionMap['incoming'] ?? 0);
+    $dirOut       = (int) ($overview->directions['outgoing'] ?? 0);
+    $dirIn        = (int) ($overview->directions['incoming'] ?? 0);
     $dirTotal     = max(1, $dirOut + $dirIn);
 
     // Providers ranked by average latency (reuses the by_provider buckets).
     $slowProviders = collect($providerBuckets)
-        ->filter(fn ($b) => ($b['latency_avg']['value'] ?? null) !== null)
-        ->sortByDesc(fn ($b) => $b['latency_avg']['value'])
+        ->filter(fn ($b) => ($b['latency_avg_ms'] ?? null) !== null)
+        ->sortByDesc(fn ($b) => $b['latency_avg_ms'])
         ->take(5)
         ->values();
-    $slowMax = (float) ($slowProviders->max(fn ($b) => $b['latency_avg']['value']) ?: 1);
+    $slowMax = (float) ($slowProviders->max(fn ($b) => $b['latency_avg_ms']) ?: 1);
 
     // Deep-links from the KPI cards into the log list, scoped to the current window.
     $window   = array_filter([
@@ -78,7 +69,7 @@
     ], fn ($v) => $v !== null && $v !== '');
     $logsLink = fn (array $params = []) => route('http-logs.logs.index', $window + $params, false);
 
-    $timeoutCount = (int) ($aggs['timeouts']['doc_count'] ?? 0);
+    $timeoutCount = $overview->timeoutCount;
 
     $cards = [
         ['label' => 'Total requests', 'value' => number_format($total), 'sub' => $rangeSub, 'accent' => 'text-slate-900 dark:text-slate-100', 'link' => $logsLink()],
@@ -218,12 +209,12 @@
                 @forelse ($providerBuckets as $bucket)
                     <div>
                         <div class="mb-1 flex items-center justify-between text-xs">
-                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['key']], false) }}"
-                               class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['key'] }}</a>
-                            <span class="text-slate-400 dark:text-slate-500">{{ number_format($bucket['doc_count']) }}</span>
+                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['provider']], false) }}"
+                               class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['provider'] }}</a>
+                            <span class="text-slate-400 dark:text-slate-500">{{ number_format($bucket['count']) }}</span>
                         </div>
                         <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                            <div class="h-full bg-indigo-500" style="width: {{ round($bucket['doc_count'] / $providerMax * 100, 1) }}%"></div>
+                            <div class="h-full bg-indigo-500" style="width: {{ round($bucket['count'] / $providerMax * 100, 1) }}%"></div>
                         </div>
                     </div>
                 @empty
@@ -236,11 +227,11 @@
             <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest providers <span class="text-xs font-normal text-slate-400">avg latency</span></h2>
             <div class="mt-4 space-y-3">
                 @forelse ($slowProviders as $bucket)
-                    @php $avgMs = (int) round($bucket['latency_avg']['value']); @endphp
+                    @php $avgMs = (int) round($bucket['latency_avg_ms']); @endphp
                     <div>
                         <div class="mb-1 flex items-center justify-between text-xs">
-                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['key'], 'sort' => 'latency', 'dir' => 'desc'], false) }}"
-                               class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['key'] }}</a>
+                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['provider'], 'sort' => 'latency', 'dir' => 'desc'], false) }}"
+                               class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['provider'] }}</a>
                             <span class="text-slate-400 dark:text-slate-500">{{ number_format($avgMs) }} ms</span>
                         </div>
                         <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">

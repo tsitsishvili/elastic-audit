@@ -9,7 +9,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Throwable;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
 
 class HttpLogDashboardController
 {
@@ -43,7 +44,7 @@ class HttpLogDashboardController
     private const PER_PAGE_OPTIONS = [25, 50, 100];
 
     public function __construct(
-        private readonly HttpLogDashboardQuery $query,
+        private readonly HttpLogStore $store,
     ) {}
 
     /**
@@ -70,18 +71,18 @@ class HttpLogDashboardController
             $filters['to']   = $now->toIso8601String();
         }
 
-        $error   = null;
-        $metrics = ['total' => 0, 'aggs' => []];
+        $error    = null;
+        $overview = HttpLogOverview::empty();
 
         try {
-            $metrics = $this->query->metrics($filters);
+            $overview = $this->store->overview($filters);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
 
         return view('elastic-audit::dashboard.overview', [
             'filters'   => $filters,
-            'metrics'   => $metrics,
+            'overview'  => $overview,
             'timezone'  => $filters['timezone'],
             'error'     => $error,
             'range'     => $range,
@@ -122,10 +123,10 @@ class HttpLogDashboardController
         try {
             // Pass the timezone to the query only (so zone-less from/to are read in app
             // time); keep it out of $filters, which drives the view's chips and links.
-            $result  = $this->query->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
+            $result  = $this->store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $this->query->filterOptions();
+            $options = $this->store->filterOptions();
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -153,7 +154,7 @@ class HttpLogDashboardController
         $timezone = (string) (config('app.timezone') ?: 'UTC');
 
         try {
-            $log = $this->query->find($eventId);
+            $log = $this->store->find($eventId);
         } catch (Throwable $e) {
             return view('elastic-audit::dashboard.logs.show', [
                 'log'      => null,
@@ -173,13 +174,13 @@ class HttpLogDashboardController
 
     /**
      * Log the real query failure and return a generic message for the view —
-     * Elasticsearch errors can expose internal hostnames and index details.
+     * store errors can expose internal hostnames and index details.
      */
     private function queryError(Throwable $e): string
     {
         Log::error('Elastic Audit HTTP dashboard query failed', ['error' => $e->getMessage()]);
 
-        return 'Failed to query Elasticsearch. Check the application log for details.';
+        return 'Failed to query the audit log store. Check the application log for details.';
     }
 
     /**
