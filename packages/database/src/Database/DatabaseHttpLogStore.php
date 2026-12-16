@@ -9,6 +9,7 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
 use LogicException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
 use Tsitsishvili\ElasticAudit\Database\Support\FilterRange;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\Records\HttpLogRecord;
@@ -20,6 +21,27 @@ use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
  */
 final class DatabaseHttpLogStore implements HttpLogStore
 {
+    /**
+     * The width in characters of each string column a filter or sort reads, as the migration creates them. Values are
+     * cut to fit (the full value stays in `document`); change this map and the migration together.
+     */
+    public const COLUMN_WIDTHS = [
+        'provider'          => 64,
+        'event_type'        => 128,
+        'direction'         => 16,
+        'request_id'        => 128,
+        'trace_id'          => 64,
+        'service_name'      => 128,
+        'execution_type'    => 32,
+        'execution_name'    => 255,
+        'http_method'       => 16,
+        'http_path'         => 1024,
+        'http_status_class' => 8,
+        'entity_type'       => 128,
+        'entity_id'         => 255,
+        'external_id'       => 255,
+    ];
+
     private const MAX_PER_PAGE = 200;
 
     /** Rows per upsert statement. */
@@ -185,7 +207,8 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
         foreach (self::TERM_FILTERS as $key => $column) {
             if (isset($filters[$key]) && $filters[$key] !== '') {
-                $query->where($column, (string) $filters[$key]);
+                // Cut like the stored copy, so a value longer than the column still finds its row.
+                $query->where($column, ColumnWidth::cut((string) $filters[$key], self::COLUMN_WIDTHS[$column]));
             }
         }
 
@@ -212,7 +235,8 @@ final class DatabaseHttpLogStore implements HttpLogStore
     }
 
     /**
-     * The table row for a log, with every column taken from the record so the record stays the one source.
+     * The table row for a log, with every column taken from the record so the record stays the one source. String
+     * columns hold copies cut to their width; the record in `document` keeps every value whole.
      *
      * @return array<string, mixed>
      */
@@ -222,7 +246,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
         $occurredAt    = CarbonImmutable::parse((string) $record['@timestamp'], 'UTC')->utc();
         $retentionDays = $record['retention_days'];
 
-        return [
+        return ColumnWidth::fit([
             'event_id'          => $record['event_id'],
             'occurred_at'       => $this->datetime($occurredAt),
             'provider'          => $record['provider'],
@@ -246,7 +270,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
             'retention_days'    => $retentionDays,
             'expires_at'        => $retentionDays === null ? null : $this->datetime($occurredAt->addDays((int) $retentionDays)),
             'document'          => json_encode($record, self::JSON_FLAGS),
-        ];
+        ], self::COLUMN_WIDTHS);
     }
 
     /**

@@ -7,6 +7,8 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\DatabaseHttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
@@ -107,6 +109,70 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
             $this->assertSame([$data->eventId], array_column($found['hits'], 'event_id'));
         } finally {
             date_default_timezone_set($defaultTimezone);
+        }
+    }
+
+    #[DataProvider('overLongCharacters')]
+    public function test_over_long_values_are_written_and_read_back_whole(string $character): void
+    {
+        $path      = '/'.str_repeat($character, 1999);
+        $requestId = str_repeat($character, 300);
+        $long      = LogDataFactory::http(['httpPath' => $path, 'requestId' => $requestId]);
+        $other     = LogDataFactory::http(['requestId' => 'req-other']);
+
+        $this->store()->writeMany([$long, $other]);
+
+        $found = $this->store()->find($long->eventId);
+
+        $this->assertSame($path, $found['http']['path'] ?? null);
+        $this->assertSame($requestId, $found['request_id'] ?? null);
+
+        $byRequestId = $this->store()->search(['request_id' => $requestId]);
+
+        $this->assertSame([$long->eventId], array_column($byRequestId['hits'], 'event_id'));
+        $this->assertSame($requestId, $byRequestId['hits'][0]['request_id']);
+
+        // The columns hold whole characters up to their width.
+        $row = $this->audit()->table('audit_http_logs')->where('event_id', $long->eventId)->first();
+
+        $this->assertNotNull($row);
+        $this->assertSame(mb_substr($path, 0, 1024, 'UTF-8'), $row->http_path);
+        $this->assertSame(mb_substr($requestId, 0, 128, 'UTF-8'), $row->request_id);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function overLongCharacters(): iterable
+    {
+        yield 'ASCII' => ['a'];
+
+        yield 'two-byte' => ['ü'];
+
+        yield 'four-byte' => ['😀'];
+    }
+
+    public function test_column_widths_match_the_migration(): void
+    {
+        $columns = [];
+
+        foreach (Schema::connection($this->auditConnection)->getColumns('audit_http_logs') as $column) {
+            $columns[$column['name']] = $column;
+        }
+
+        // Every string column but the event id has a width in the map.
+        $strings = array_keys(array_filter($columns, static fn (array $column): bool => $column['type_name'] === 'varchar'));
+
+        $this->assertEqualsCanonicalizing(
+            array_keys(DatabaseHttpLogStore::COLUMN_WIDTHS),
+            array_values(array_diff($strings, ['event_id'])),
+        );
+
+        // SQLite keeps no varchar length; MySQL, MariaDB and PostgreSQL report it in the type, e.g. varchar(1024).
+        foreach (DatabaseHttpLogStore::COLUMN_WIDTHS as $name => $width) {
+            if (preg_match('/\((\d+)\)/', (string) $columns[$name]['type'], $length) === 1) {
+                $this->assertSame($width, (int) $length[1], "Width of {$name}");
+            }
         }
     }
 
