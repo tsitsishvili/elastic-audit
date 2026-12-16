@@ -8,6 +8,8 @@ use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\ConnectionInterface;
+use InvalidArgumentException;
+use LogicException;
 use RuntimeException;
 
 /**
@@ -19,7 +21,10 @@ use RuntimeException;
  * without both, from the first bucket with rows to the last.
  *
  * The window comes from the `interval` (`1h` or `1d`; `1h` otherwise), `timezone` (UTC when empty), `from` and `to`
- * filters, with `to` read as FilterRange::histogramBounds() reads it.
+ * filters, with `to` read as FilterRange::histogramBounds() reads it. A window Elasticsearch would refuse is refused
+ * too: one that ends before it starts, or one with more than TimeBuckets::MAX_BUCKETS buckets. So is a window where the
+ * zone's offset from UTC is not a whole number of quarter hours (local mean time before a zone adopted standard time,
+ * or a fixed offset such as `+05:37`), because its slots would straddle buckets.
  */
 final class OverviewBuckets
 {
@@ -66,10 +71,12 @@ final class OverviewBuckets
     }
 
     /**
-     * The buckets the overview filters ask for. A window with both ends is checked before any row is read.
+     * The buckets the overview filters ask for. A window with both ends is checked before any row is read; fill()
+     * checks the window again once rows have widened it.
      *
      * @param  array<string, mixed>  $filters
      *
+     * @throws InvalidArgumentException when `from` is after `to`, or the zone's offset in the window is not whole quarter hours
      * @throws RuntimeException when the from–to window holds more than TimeBuckets::MAX_BUCKETS buckets
      */
     public static function fromFilters(array $filters): self
@@ -79,12 +86,23 @@ final class OverviewBuckets
 
         [$from, $to] = FilterRange::histogramBounds($filters);
 
-        // A window too wide to chart is refused before its rows are scanned; one that rows widen is refused by fill().
+        $buckets = new self($from, $to, $interval, $timezone);
+
         if ($from !== null && $to !== null) {
+            // Elasticsearch refuses the same histogram: "extended_bounds.min cannot be greater than max".
+            if ($from > $to) {
+                throw new InvalidArgumentException(sprintf(
+                    'The overview window ends before it starts: from %s is after to %s.',
+                    $from->utc()->format('Y-m-d\TH:i:s.v\Z'),
+                    $to->utc()->format('Y-m-d\TH:i:s.v\Z'),
+                ));
+            }
+
             TimeBuckets::ensureWithinLimit($from, $to, $interval, $timezone);
+            $buckets->ensureQuarterHourOffsets($from->getTimestamp(), $to->getTimestamp());
         }
 
-        return new self($from, $to, $interval, $timezone);
+        return $buckets;
     }
 
     /**
@@ -128,29 +146,75 @@ final class OverviewBuckets
      * @param  T  $empty
      * @return array<string, T>
      *
+     * @throws InvalidArgumentException when the zone's offset in the window is not whole quarter hours
      * @throws RuntimeException when the window holds more than TimeBuckets::MAX_BUCKETS buckets
+     * @throws LogicException when $totals hold a bucket the window does not list
      */
     public function fill(array $totals, mixed $empty): array
     {
-        $times = $this->firstSlot === null || $this->lastSlot === null ? [] : [$this->firstSlot, $this->lastSlot];
+        $times   = $this->firstSlot === null || $this->lastSlot === null ? [] : [$this->firstSlot, $this->lastSlot];
+        $buckets = [];
 
-        if ($this->from !== null && $this->to !== null && $this->from <= $this->to) {
+        if ($this->from !== null && $this->to !== null) {
             array_push($times, $this->from->getTimestamp(), $this->to->getTimestamp());
         }
 
-        if ($times === []) {
-            return [];
+        if ($times !== []) {
+            $this->ensureQuarterHourOffsets(min($times), max($times));
+
+            $first = CarbonImmutable::createFromTimestampUTC(min($times));
+            $last  = CarbonImmutable::createFromTimestampUTC(max($times));
+
+            foreach (TimeBuckets::range($first, $last, $this->interval, $this->timezone) as $start) {
+                $buckets[$start] = $totals[$start] ?? $empty;
+            }
         }
 
-        $first   = CarbonImmutable::createFromTimestampUTC(min($times));
-        $last    = CarbonImmutable::createFromTimestampUTC(max($times));
-        $buckets = [];
+        // The window covers every bucket bucketOf() named, so totals for any other would be dropped without a word.
+        $unlisted = array_diff_key($totals, $buckets);
 
-        foreach (TimeBuckets::range($first, $last, $this->interval, $this->timezone) as $start) {
-            $buckets[$start] = $totals[$start] ?? $empty;
+        if ($unlisted !== []) {
+            throw new LogicException(
+                'Totals were folded into buckets the overview window does not list: '.implode(', ', array_keys($unlisted)).'.',
+            );
         }
 
         return $buckets;
+    }
+
+    /**
+     * Refuses the zone when its offset from UTC at any time from $first to $last is not a whole number of quarter
+     * hours, because a slot would then straddle two buckets.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function ensureQuarterHourOffsets(int $first, int $last): void
+    {
+        // The offset at $first, then each change of it up to $last. A zone that is a fixed offset has no changes, and
+        // PHP returns false for it.
+        $offsets = array_column($this->zone->getTransitions($first, $last) ?: [], 'offset')
+            ?: [$this->zone->getOffset(new DateTimeImmutable('@'.$first))];
+
+        foreach ($offsets as $offset) {
+            if ($offset % self::SLOT_SECONDS !== 0) {
+                throw new InvalidArgumentException(sprintf(
+                    'The time zone [%s] is %s from UTC in the overview window; overview buckets need an offset of whole quarter hours.',
+                    $this->timezone,
+                    self::offset($offset),
+                ));
+            }
+        }
+    }
+
+    /**
+     * An offset in seconds as ±HH:MM, with :SS when it has seconds.
+     */
+    private static function offset(int $seconds): string
+    {
+        $abs = abs($seconds);
+
+        return sprintf('%s%02d:%02d', $seconds < 0 ? '-' : '+', intdiv($abs, 3600), intdiv($abs % 3600, 60))
+            .($abs % 60 === 0 ? '' : sprintf(':%02d', $abs % 60));
     }
 
     /**

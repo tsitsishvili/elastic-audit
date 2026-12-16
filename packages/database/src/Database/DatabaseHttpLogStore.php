@@ -176,7 +176,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     public function overview(array $filters): HttpLogOverview
     {
-        // A from–to window too wide to chart is refused here, before any row is read; one that rows widen, by fill().
+        // A from–to window that can't be charted is refused here, before any row is read; one that rows widen, by fill().
         $window = OverviewBuckets::fromFilters($filters);
 
         [$statusClasses, $directions] = $this->classesAndDirections($filters);

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 
 use Carbon\CarbonImmutable;
+use InvalidArgumentException;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -149,6 +151,70 @@ class OverviewBucketsTest extends TestCase
         $this->expectExceptionMessage('more than 65536 hourly buckets');
 
         $buckets->fill([$first => 1, $last => 1], 0);
+    }
+
+    public function test_an_inverted_window_is_refused(): void
+    {
+        // Elasticsearch refuses the same histogram: "extended_bounds.min cannot be greater than max". A date-only `to`
+        // ends the window at that midnight, so it falls before a `from` later that day.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The overview window ends before it starts: from 2026-12-16T08:00:00.000Z is after to 2026-12-16T00:00:00.000Z.');
+
+        OverviewBuckets::fromFilters(['from' => '2026-12-16T08:00', 'to' => '2026-12-16', 'timezone' => 'UTC', 'interval' => '1h']);
+    }
+
+    public function test_a_window_of_one_instant_is_listed(): void
+    {
+        $buckets = OverviewBuckets::fromFilters(['from' => '2026-12-16T10:30', 'to' => '2026-12-16T10:30', 'timezone' => 'UTC']);
+
+        $this->assertSame(['2026-12-16T10:00:00.000+00:00' => 0], $buckets->fill([], 0));
+    }
+
+    public function test_a_zone_off_the_quarter_hour_is_refused_before_any_slot(): void
+    {
+        // A 15-minute slot would straddle two of its hours.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The time zone [+05:37] is +05:37 from UTC in the overview window; overview buckets need an offset of whole quarter hours.');
+
+        OverviewBuckets::fromFilters(['from' => '2026-12-16', 'to' => '2026-12-17', 'timezone' => '+05:37']);
+    }
+
+    public function test_rows_where_the_zone_is_off_the_quarter_hour_are_refused(): void
+    {
+        // Monrovia kept -00:44:30 until 1972-01-07, then moved to UTC.
+        $buckets = OverviewBuckets::fromFilters(['timezone' => 'Africa/Monrovia', 'interval' => '1d']);
+        $start   = $buckets->bucketOf($this->slot('1971-06-01T12:00:00Z'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The time zone [Africa/Monrovia] is -00:44:30 from UTC in the overview window');
+
+        $buckets->fill([$start => 1], 0);
+    }
+
+    public function test_a_zone_is_refused_only_where_its_offset_is_off_the_quarter_hour(): void
+    {
+        $buckets = OverviewBuckets::fromFilters(['timezone' => 'Africa/Monrovia', 'interval' => '1d']);
+        $start   = $buckets->bucketOf($this->slot('1973-06-01T12:00:00Z'));
+
+        $this->assertSame(['1973-06-01T00:00:00.000+00:00' => 1], $buckets->fill([$start => 1], 0));
+    }
+
+    public function test_totals_for_a_bucket_outside_the_window_are_refused(): void
+    {
+        $buckets = OverviewBuckets::fromFilters(['timezone' => 'UTC']);
+        $start   = $buckets->bucketOf($this->slot('2026-12-16T10:15:00Z'));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Totals were folded into buckets the overview window does not list: 2026-12-16T12:00:00.000+00:00.');
+
+        $buckets->fill([$start => 1, '2026-12-16T12:00:00.000+00:00' => 1], 0);
+    }
+
+    public function test_totals_without_a_window_are_refused(): void
+    {
+        $this->expectException(LogicException::class);
+
+        OverviewBuckets::fromFilters([])->fill(['2026-12-16T10:00:00.000+00:00' => 1], 0);
     }
 
     private function slot(string $utc): int

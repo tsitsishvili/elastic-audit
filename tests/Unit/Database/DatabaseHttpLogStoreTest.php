@@ -9,6 +9,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -303,6 +304,26 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         $this->expectExceptionMessage('more than 65536 hourly buckets');
 
         $this->store()->overview(['timezone' => 'UTC', 'interval' => '1h']);
+    }
+
+    #[Group('overview')]
+    public function test_overview_refuses_an_inverted_window_before_reading_rows(): void
+    {
+        // Elasticsearch refuses the same window: "extended_bounds.min cannot be greater than max".
+        $this->store()->write(LogDataFactory::http());
+        $this->audit()->enableQueryLog();
+
+        try {
+            $this->store()->overview(['from' => '2026-12-16T12:00', 'to' => '2026-12-16T10:00', 'timezone' => 'UTC', 'interval' => '1h']);
+
+            $this->fail('The overview listed a window that ends before it starts.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringStartsWith('The overview window ends before it starts', $e->getMessage());
+            $this->assertSame([], $this->audit()->getQueryLog());
+        } finally {
+            $this->audit()->disableQueryLog();
+            $this->audit()->flushQueryLog();
+        }
     }
 
     #[Group('overview')]
