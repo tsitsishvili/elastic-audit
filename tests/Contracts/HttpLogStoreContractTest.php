@@ -23,9 +23,6 @@ use Tsitsishvili\ElasticAudit\Tests\TestCase;
  */
 abstract class HttpLogStoreContractTest extends TestCase
 {
-    /** p95 of the latencies 10, 20, ... 100 in test_overview_counts. */
-    private const P95_OF_10_TO_100 = 95.5;
-
     public function test_written_record_reads_back_identically(): void
     {
         $data = LogDataFactory::http();
@@ -332,10 +329,10 @@ abstract class HttpLogStoreContractTest extends TestCase
         $this->assertSame(2, $overview->timeoutCount);
         $this->assertEquals(['outgoing' => 8, 'incoming' => 2], $overview->directions);
         $this->assertEqualsWithDelta(55.0, $overview->latencyAvgMs, 0.001);
-        // Percentiles interpolate linearly between the two nearest ranks, as Elasticsearch does on small samples:
-        // rank 0.95 * (10 - 1) = 8.55 lies between 90 and 100, so p95 is 90 + 0.55 * 10 = 95.5.
+        // Elasticsearch interpolates (95.5) and nearest rank gives 100.0; the contract accepts either method.
         $this->assertNotNull($overview->latencyP95Ms);
-        $this->assertEqualsWithDelta(self::P95_OF_10_TO_100, $overview->latencyP95Ms, 1.0);
+        $this->assertGreaterThanOrEqual(95.0, $overview->latencyP95Ms);
+        $this->assertLessThanOrEqual(100.0, $overview->latencyP95Ms);
 
         $this->assertSame(['delivery', 'payment'], array_column($overview->providers, 'provider'));
         $this->assertSame([6, 4], array_column($overview->providers, 'count'));
@@ -351,8 +348,8 @@ abstract class HttpLogStoreContractTest extends TestCase
         $this->assertEqualsWithDelta(55.0, $bucket->latencyAvgMs, 0.001);
         // A store may leave per-bucket p95 out (the database driver does); when it has one, it must be right.
         $this->assertTrue(
-            $bucket->latencyP95Ms === null || abs($bucket->latencyP95Ms - self::P95_OF_10_TO_100) <= 1.0,
-            'Per-bucket p95 must be null or within 1.0 of 95.5, got '.var_export($bucket->latencyP95Ms, true),
+            $bucket->latencyP95Ms === null || ($bucket->latencyP95Ms >= 95.0 && $bucket->latencyP95Ms <= 100.0),
+            'Per-bucket p95 must be null or between 95.0 and 100.0, got '.var_export($bucket->latencyP95Ms, true),
         );
     }
 
