@@ -9,9 +9,11 @@ use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\DatabaseHttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
+use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Tests\Contracts\HttpLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Unit\Database\Concerns\UsesAuditDatabase;
@@ -23,16 +25,6 @@ use Tsitsishvili\ElasticAudit\Tests\Unit\Database\Concerns\UsesAuditDatabase;
 final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
 {
     use UsesAuditDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // The database overview is not built yet; its contract tests switch on together with it.
-        if (in_array('overview', $this->groups(), true)) {
-            $this->markTestSkipped('The database HTTP log store has no overview yet.');
-        }
-    }
 
     public function test_the_database_driver_resolves_the_database_store(): void
     {
@@ -192,6 +184,60 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         $this->assertSame(1001, $this->store()->prune());
         $this->assertSame([$forever->eventId], array_column($this->store()->search([])['hits'], 'event_id'));
         $this->assertSame(0, $this->store()->prune());
+    }
+
+    #[Group('overview')]
+    public function test_a_row_in_the_last_second_of_an_hour_stays_in_that_hour(): void
+    {
+        // PostgreSQL rounds a fractional epoch when it casts it to an integer, which would move this row to 11:00.
+        $this->store()->write(LogDataFactory::http(['timestamp' => '2026-12-16T10:59:59.700Z']));
+
+        $overview = $this->store()->overview(['timezone' => 'UTC', 'interval' => '1h']);
+
+        $this->assertSame(
+            ['2026-12-16T10:00:00.000+00:00'],
+            array_map(static fn (HttpLogOverviewBucket $bucket): string => $bucket->start, $overview->buckets),
+        );
+    }
+
+    #[Group('overview')]
+    public function test_overview_aggregates_in_the_database(): void
+    {
+        $start = CarbonImmutable::parse('2026-12-16T10:00:00Z');
+        $rows  = [];
+
+        for ($i = 1; $i <= 50; $i++) {
+            $rows[] = LogDataFactory::http(['latencyMs' => $i, 'timestamp' => $start->addMinutes($i * 7)->format('Y-m-d\TH:i:s.v\Z')]);
+        }
+
+        $this->store()->writeMany($rows);
+        $this->audit()->enableQueryLog();
+
+        try {
+            $overview = $this->store()->overview([
+                'from'     => '2026-12-16T10:00',
+                'to'       => '2026-12-16T18:00',
+                'timezone' => 'Europe/Berlin',
+                'interval' => '1h',
+            ]);
+
+            $queries = array_column($this->audit()->getQueryLog(), 'query');
+        } finally {
+            $this->audit()->disableQueryLog();
+            $this->audit()->flushQueryLog();
+        }
+
+        // Time buckets, directions, providers and the p95: each groups in SQL or reads one value, none reads rows.
+        $this->assertCount(4, $queries);
+
+        foreach ($queries as $query) {
+            $this->assertStringNotContainsString('document', $query);
+        }
+
+        $this->assertSame(50, $overview->total);
+        $this->assertCount(9, $overview->buckets);
+        // Nearest rank: the 48th of the 50 latencies (ceil(0.95 * 50) = 48).
+        $this->assertSame(48.0, $overview->latencyP95Ms);
     }
 
     protected function defineEnvironment($app): void

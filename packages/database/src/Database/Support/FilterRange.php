@@ -30,6 +30,54 @@ final class FilterRange
      */
     public static function fromFilters(array $filters): array
     {
+        return self::bounds($filters, roundUpTo: true);
+    }
+
+    /**
+     * The `from` and `to` filters as Elasticsearch reads a date histogram's `extended_bounds`: like fromFilters(), but
+     * `to` takes the start of the units it leaves out, so `2026-12-16` ends the histogram's window at that midnight.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable}
+     */
+    public static function histogramBounds(array $filters): array
+    {
+        return self::bounds($filters, roundUpTo: false);
+    }
+
+    /**
+     * The UTC instant of a wall-clock time (`Y-m-d H:i:s.u`) in a zone. A time the clocks skip moves forward by the
+     * gap, and a time they repeat takes its earlier instant, as java.time (and so Elasticsearch) resolves them. PHP
+     * alone would take the later one. TimeBuckets reads the start of a local day with it.
+     */
+    public static function instant(string $wallTime, DateTimeZone $zone): CarbonImmutable
+    {
+        $asUtc   = CarbonImmutable::createFromFormat('Y-m-d H:i:s.u', $wallTime, 'UTC');
+        $instant = CarbonImmutable::createFromFormat('Y-m-d H:i:s.u', $wallTime, $zone);
+
+        if (! $asUtc instanceof CarbonImmutable || ! $instant instanceof CarbonImmutable) {
+            throw self::unreadable($wallTime);
+        }
+
+        $instant = $instant->utc();
+
+        foreach ([$asUtc->subDay(), $asUtc->addDay()] as $nearby) {
+            $candidate = $asUtc->subSeconds($zone->getOffset($nearby));
+
+            if ($candidate->lessThan($instant) && $candidate->setTimezone($zone)->format('Y-m-d H:i:s.u') === $wallTime) {
+                $instant = $candidate;
+            }
+        }
+
+        return $instant;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable}
+     */
+    private static function bounds(array $filters, bool $roundUpTo): array
+    {
         if (empty($filters['from']) && empty($filters['to'])) {
             return [null, null];
         }
@@ -38,7 +86,7 @@ final class FilterRange
 
         return [
             empty($filters['from']) ? null : self::parse((string) $filters['from'], $timezone, roundUp: false),
-            empty($filters['to']) ? null : self::parse((string) $filters['to'], $timezone, roundUp: true),
+            empty($filters['to']) ? null : self::parse((string) $filters['to'], $timezone, roundUp: $roundUpTo),
         ];
     }
 
@@ -70,33 +118,6 @@ final class FilterRange
 
         // Rows are stored to the millisecond; cutting the rest matches how Elasticsearch converts a bound.
         return $instant->setMicrosecond(intdiv($instant->microsecond, 1000) * 1000);
-    }
-
-    /**
-     * The UTC instant of a wall-clock time in a zone. A time the clocks skip moves forward by the gap, and a time
-     * they repeat takes its earlier instant, as java.time (and so Elasticsearch) resolves them. PHP alone would take
-     * the later one.
-     */
-    private static function instant(string $wallTime, DateTimeZone $zone): CarbonImmutable
-    {
-        $asUtc   = CarbonImmutable::createFromFormat('Y-m-d H:i:s.u', $wallTime, 'UTC');
-        $instant = CarbonImmutable::createFromFormat('Y-m-d H:i:s.u', $wallTime, $zone);
-
-        if (! $asUtc instanceof CarbonImmutable || ! $instant instanceof CarbonImmutable) {
-            throw self::unreadable($wallTime);
-        }
-
-        $instant = $instant->utc();
-
-        foreach ([$asUtc->subDay(), $asUtc->addDay()] as $nearby) {
-            $candidate = $asUtc->subSeconds($zone->getOffset($nearby));
-
-            if ($candidate->lessThan($instant) && $candidate->setTimezone($zone)->format('Y-m-d H:i:s.u') === $wallTime) {
-                $instant = $candidate;
-            }
-        }
-
-        return $instant;
     }
 
     private static function offset(string $offset): DateTimeZone

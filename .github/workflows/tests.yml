@@ -180,8 +180,6 @@ jobs:
       - name: Install dependencies
         uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
 
-      # The overview tests are excluded until the database overview exists; Task 18 of the storage-driver plan
-      # drops the exclusion.
       - name: Run the database driver tests
         env:
           AUDIT_TEST_DB: ${{ matrix.driver }}
@@ -190,7 +188,7 @@ jobs:
           AUDIT_TEST_DB_DATABASE: audit_test
           AUDIT_TEST_DB_USERNAME: ${{ matrix.username }}
           AUDIT_TEST_DB_PASSWORD: password
-        run: vendor/bin/phpunit tests/Unit/Database --exclude-group overview
+        run: vendor/bin/phpunit tests/Unit/Database
 
   security-audit:
     name: Runtime dependency audit

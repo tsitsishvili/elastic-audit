@@ -7,13 +7,17 @@ namespace Tsitsishvili\ElasticAudit\Database;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
-use LogicException;
+use Illuminate\Support\Collection;
+use stdClass;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
+use Tsitsishvili\ElasticAudit\Database\Support\EpochExpression;
 use Tsitsishvili\ElasticAudit\Database\Support\FilterRange;
+use Tsitsishvili\ElasticAudit\Database\Support\TimeBuckets;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\Records\HttpLogRecord;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
+use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 
 /**
  * HTTP logs in a database table: a column for each field the dashboard filters or sorts on, and the whole record as
@@ -52,6 +56,18 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     /** Rows deleted per prune statement, so no single delete holds its locks for long. */
     private const PRUNE_BATCH = 1000;
+
+    /**
+     * Seconds of UTC time the overview groups rows by in SQL. Every zone offset in use is a whole number of quarter
+     * hours, so each slot lies inside one local hour and one local day, and slots fold into buckets exactly.
+     */
+    private const SLOT_SECONDS = 900;
+
+    /** Providers in the overview, as many as the Elasticsearch store lists. */
+    private const OVERVIEW_PROVIDERS = 20;
+
+    /** A time bucket's totals before any slot is folded into it. */
+    private const EMPTY_BUCKET = ['count' => 0, 'status_classes' => [], 'latency_sum' => 0, 'latency_count' => 0];
 
     /** The same encoding the Elasticsearch client sends documents with. */
     private const JSON_FLAGS = JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
@@ -164,7 +180,54 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     public function overview(array $filters): HttpLogOverview
     {
-        throw new LogicException('The database HTTP log store has no overview yet.');
+        $interval = in_array($filters['interval'] ?? null, ['1h', '1d'], true) ? (string) $filters['interval'] : '1h';
+        $timezone = empty($filters['timezone']) ? 'UTC' : (string) $filters['timezone'];
+
+        $total         = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
+        $statusClasses = [];
+        $totals        = [];
+        $slotBuckets   = [];
+
+        foreach ($this->slots($filters) as $slot) {
+            $time      = (int) $slot->slot_start;
+            $start     = $slotBuckets[$time] ??= TimeBuckets::startFor(CarbonImmutable::createFromTimestampUTC($time), $interval, $timezone);
+            $bucket    = $totals[$start] ?? self::EMPTY_BUCKET;
+            $hits      = (int) $slot->hits;
+            $latency   = (int) $slot->latency_sum;
+            $latencies = (int) $slot->latency_count;
+
+            $total += $hits;
+            $successCount += (int) $slot->successes;
+            $timeoutCount += (int) $slot->timeouts;
+            $latencySum += $latency;
+            $latencyCount += $latencies;
+
+            $bucket['count'] += $hits;
+            $bucket['latency_sum'] += $latency;
+            $bucket['latency_count'] += $latencies;
+
+            // A request without a status (one that timed out) counts in its bucket but in no status class.
+            if ($slot->http_status_class !== null) {
+                $class = (string) $slot->http_status_class;
+
+                $statusClasses[$class]            = ($statusClasses[$class] ?? 0) + $hits;
+                $bucket['status_classes'][$class] = ($bucket['status_classes'][$class] ?? 0) + $hits;
+            }
+
+            $totals[$start] = $bucket;
+        }
+
+        return new HttpLogOverview(
+            total: $total,
+            statusClasses: self::ranked($statusClasses),
+            successCount: $successCount,
+            timeoutCount: $timeoutCount,
+            directions: $this->directions($filters),
+            latencyAvgMs: self::average($latencySum, $latencyCount),
+            latencyP95Ms: $this->latencyP95($filters, $latencyCount),
+            providers: $this->providers($filters),
+            buckets: $this->buckets($filters, $totals, array_keys($slotBuckets), $interval, $timezone),
+        );
     }
 
     public function filterOptions(): array
@@ -232,6 +295,164 @@ final class DatabaseHttpLogStore implements HttpLogStore
         }
 
         return $query;
+    }
+
+    /**
+     * The filtered rows counted per 15-minute UTC slot and status class, with their latency sums and counts and their
+     * success and timeout counts. The overview's totals and time buckets are folded from these in PHP, so one scan
+     * serves them all and only counts and sums leave the database. Averages are taken from sums, because MySQL's AVG() of an
+     * integer column keeps only four decimals.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return Collection<int, stdClass>
+     */
+    private function slots(array $filters): Collection
+    {
+        $epoch = EpochExpression::for($this->connection, 'occurred_at');
+        $slot  = "{$epoch} - {$epoch} % ".self::SLOT_SECONDS;
+
+        return $this->filtered($filters)
+            ->selectRaw("{$slot} as slot_start, http_status_class, count(*) as hits")
+            ->selectRaw('sum(http_latency_ms) as latency_sum, count(http_latency_ms) as latency_count')
+            ->selectRaw('sum(case when success then 1 else 0 end) as successes')
+            ->selectRaw('sum(case when http_timed_out then 1 else 0 end) as timeouts')
+            ->groupByRaw("{$slot}, http_status_class")
+            ->get();
+    }
+
+    /**
+     * Requests per direction, most first. There are only two directions, so unlike providers they need no cap.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, int>
+     */
+    private function directions(array $filters): array
+    {
+        $directions = [];
+
+        $rows = $this->filtered($filters)
+            ->whereNotNull('direction')
+            ->selectRaw('direction, count(*) as hits')
+            ->groupBy('direction')
+            ->orderByDesc('hits')
+            ->orderBy('direction')
+            ->get();
+
+        foreach ($rows as $row) {
+            $directions[(string) $row->direction] = (int) $row->hits;
+        }
+
+        return $directions;
+    }
+
+    /**
+     * The top providers by request count, ties in name order as Elasticsearch's terms aggregation breaks them, each
+     * with its average latency.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<array{provider: string, count: int, latency_avg_ms: ?float}>
+     */
+    private function providers(array $filters): array
+    {
+        return $this->filtered($filters)
+            ->whereNotNull('provider')
+            ->selectRaw('provider, count(*) as hits, sum(http_latency_ms) as latency_sum, count(http_latency_ms) as latency_count')
+            ->groupBy('provider')
+            ->orderByDesc('hits')
+            ->orderBy('provider')
+            ->limit(self::OVERVIEW_PROVIDERS)
+            ->get()
+            ->map(static fn (object $row): array => [
+                'provider'       => (string) $row->provider,
+                'count'          => (int) $row->hits,
+                'latency_avg_ms' => self::average((int) $row->latency_sum, (int) $row->latency_count),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The 95th percentile latency by nearest rank: the value at rank ceil(0.95 * n) among the n latencies in
+     * ascending order, read with one ordered query that skips to it.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function latencyP95(array $filters, int $latencyCount): ?float
+    {
+        if ($latencyCount === 0) {
+            return null;
+        }
+
+        $rank  = intdiv(95 * $latencyCount + 99, 100);
+        $value = $this->filtered($filters)
+            ->whereNotNull('http_latency_ms')
+            ->orderBy('http_latency_ms')
+            ->offset($rank - 1)
+            ->value('http_latency_ms');
+
+        return $value === null ? null : (float) $value;
+    }
+
+    /**
+     * The time buckets, filled with empty ones as Elasticsearch fills a histogram with `extended_bounds`: across the
+     * whole from–to window when both are set, and widened to every bucket with rows. Without both, from the first
+     * bucket with rows to the last.
+     *
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, array{count: int, status_classes: array<string, int>, latency_sum: int, latency_count: int}>  $totals  by bucket start
+     * @param  list<int>  $slotTimes  Unix timestamps of the slots with rows
+     * @return list<HttpLogOverviewBucket>
+     */
+    private function buckets(array $filters, array $totals, array $slotTimes, string $interval, string $timezone): array
+    {
+        [$from, $to] = FilterRange::histogramBounds($filters);
+
+        $times = $slotTimes;
+
+        if ($from !== null && $to !== null && $from <= $to) {
+            array_push($times, $from->getTimestamp(), $to->getTimestamp());
+        }
+
+        if ($times === []) {
+            return [];
+        }
+
+        $first   = CarbonImmutable::createFromTimestampUTC(min($times));
+        $last    = CarbonImmutable::createFromTimestampUTC(max($times));
+        $buckets = [];
+
+        foreach (TimeBuckets::range($first, $last, $interval, $timezone) as $start) {
+            $bucket = $totals[$start] ?? self::EMPTY_BUCKET;
+
+            $buckets[] = new HttpLogOverviewBucket(
+                start: $start,
+                count: $bucket['count'],
+                statusClasses: self::ranked($bucket['status_classes']),
+                latencyAvgMs: self::average($bucket['latency_sum'], $bucket['latency_count']),
+                // A percentile per bucket would take a query per bucket; the latency chart hides the line when null.
+                latencyP95Ms: null,
+            );
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * Counts most first, ties in key order, as Elasticsearch's terms aggregation orders its buckets.
+     *
+     * @param  array<string, int>  $counts
+     * @return array<string, int>
+     */
+    private static function ranked(array $counts): array
+    {
+        uksort($counts, static fn (int|string $a, int|string $b): int => [$counts[$b], (string) $a] <=> [$counts[$a], (string) $b]);
+
+        return $counts;
+    }
+
+    private static function average(int $sum, int $count): ?float
+    {
+        return $count === 0 ? null : $sum / $count;
     }
 
     /**

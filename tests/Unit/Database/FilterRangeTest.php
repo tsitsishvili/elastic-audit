@@ -109,6 +109,18 @@ class FilterRangeTest extends TestCase
         yield 'sub-millisecond fraction is cut' => [['to' => '2026-12-16T10:00:00.4999Z'], '2026-12-16 10:00:00.499'];
     }
 
+    public function test_histogram_bounds_do_not_round_to_up(): void
+    {
+        // A date histogram's extended_bounds take the start of each unit `to` leaves out, as `from` does.
+        $filters = ['from' => '2026-12-15', 'to' => '2026-12-16', 'timezone' => 'Asia/Tbilisi'];
+
+        [$from, $to] = FilterRange::histogramBounds($filters);
+
+        $this->assertSame('2026-12-14 20:00:00.000', $this->utc($from));
+        $this->assertSame('2026-12-15 20:00:00.000', $this->utc($to));
+        $this->assertSame([null, null], FilterRange::histogramBounds(['from' => '', 'to' => '']));
+    }
+
     public function test_empty_values_mean_no_bound(): void
     {
         $this->assertSame([null, null], FilterRange::fromFilters([]));
