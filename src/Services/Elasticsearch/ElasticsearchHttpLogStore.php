@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Services\Elasticsearch;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
@@ -79,11 +80,12 @@ final class ElasticsearchHttpLogStore implements HttpLogStore
             ];
         }
 
-        $buckets = [];
+        $timezone = (string) ($filters['timezone'] ?? 'UTC');
+        $buckets  = [];
 
         foreach ($aggs['over_time']['buckets'] ?? [] as $bucket) {
             $buckets[] = new HttpLogOverviewBucket(
-                start: (string) ($bucket['key_as_string'] ?? $bucket['key'] ?? ''),
+                start: CarbonImmutable::createFromTimestampMs((int) $bucket['key'])->setTimezone($timezone)->format('Y-m-d\TH:i:s.vP'),
                 count: (int) ($bucket['doc_count'] ?? 0),
                 statusClasses: $this->statusClasses($bucket['by_status_class']['buckets'] ?? []),
                 latencyAvgMs: $this->float($bucket['latency_avg']['value'] ?? null),

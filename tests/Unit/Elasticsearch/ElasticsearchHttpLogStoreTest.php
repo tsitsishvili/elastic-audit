@@ -54,6 +54,7 @@ class ElasticsearchHttpLogStoreTest extends TestCase
                     ['key' => 'bog', 'doc_count' => 4, 'latency_avg' => ['value' => 150.0]],
                 ]],
                 'over_time' => ['buckets' => [[
+                    'key'             => 1797400800000,
                     'key_as_string'   => '2026-12-16T10:00:00.000+04:00',
                     'doc_count'       => 10,
                     'by_status_class' => ['buckets' => [
@@ -66,7 +67,7 @@ class ElasticsearchHttpLogStoreTest extends TestCase
             ],
         ];
 
-        $o = $this->store($client)->overview([]);
+        $o = $this->store($client)->overview(['timezone' => 'Asia/Tbilisi']);
 
         $this->assertSame(10, $o->total);
         $this->assertSame(['2xx' => 7, '5xx' => 3], $o->statusClasses);
@@ -81,6 +82,23 @@ class ElasticsearchHttpLogStoreTest extends TestCase
         $this->assertSame(['2xx' => 7, '5xx' => 3], $o->buckets[0]->statusClasses);
         $this->assertSame(120.5, $o->buckets[0]->latencyAvgMs);
         $this->assertSame(280.0, $o->buckets[0]->latencyP95Ms);
+    }
+
+    public function test_overview_bucket_start_uses_one_format_for_utc(): void
+    {
+        $client                 = new FakeLogElasticsearchClient;
+        $client->searchResponse = [
+            'hits'         => ['total' => ['value' => 1], 'hits' => []],
+            'aggregations' => ['over_time' => ['buckets' => [[
+                'key'           => 1797415200000,
+                'key_as_string' => '2026-12-16T10:00:00.000Z',
+                'doc_count'     => 1,
+            ]]]],
+        ];
+
+        $o = $this->store($client)->overview(['timezone' => 'UTC']);
+
+        $this->assertSame('2026-12-16T10:00:00.000+00:00', $o->buckets[0]->start);
     }
 
     public function test_overview_keeps_missing_percentiles_null(): void
