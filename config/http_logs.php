@@ -3,7 +3,9 @@
 return [
     'enabled' => env('HTTP_LOGS_ENABLED', false),
     'queue'   => env('HTTP_LOGS_QUEUE', 'default'),
-    'job'     => [
+    // Storage driver for HTTP logs: 'elasticsearch' or 'database'.
+    'driver' => env('HTTP_LOGS_DRIVER', 'elasticsearch'),
+    'job'    => [
         'tries'         => env('HTTP_LOGS_JOB_TRIES', 3),
         'backoff'       => explode(',', (string) env('HTTP_LOGS_JOB_BACKOFF', '10,30,120')),
         'timeout'       => env('HTTP_LOGS_JOB_TIMEOUT', 30),

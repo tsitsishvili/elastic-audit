@@ -3,7 +3,9 @@
 return [
     'enabled' => env('ACTIVITY_LOGS_ENABLED', true),
     'queue'   => env('ACTIVITY_LOGS_QUEUE', 'default'),
-    'job'     => [
+    // Storage driver for activity logs: 'elasticsearch' or 'database'.
+    'driver' => env('ACTIVITY_LOGS_DRIVER', 'elasticsearch'),
+    'job'    => [
         'tries'         => env('ACTIVITY_LOGS_JOB_TRIES', 3),
         'backoff'       => explode(',', (string) env('ACTIVITY_LOGS_JOB_BACKOFF', '10,30,120')),
         'timeout'       => env('ACTIVITY_LOGS_JOB_TIMEOUT', 30),

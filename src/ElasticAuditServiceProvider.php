@@ -11,6 +11,7 @@ use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Events\Dispatcher;
@@ -42,6 +43,8 @@ use Tsitsishvili\ElasticAudit\Console\RolloverHttpLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverProfilesIndexCommand;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAssets;
 use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
@@ -58,6 +61,8 @@ use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\ApplicationMetricsSubscriber;
 use Tsitsishvili\ElasticAudit\Services\AutomaticFunctionProfiler;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogStore;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Services\EndpointNormalizer;
@@ -73,8 +78,10 @@ use Tsitsishvili\ElasticAudit\Services\Redactors\PaymentRedactor;
 use Tsitsishvili\ElasticAudit\Services\Redactors\SensitiveDataRedactor;
 use Tsitsishvili\ElasticAudit\Services\SqlStatementNormalizer;
 use Tsitsishvili\ElasticAudit\Services\XhprofFunctionProfiler;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
+use Tsitsishvili\ElasticAudit\Support\ElasticsearchRetentionPruner;
 use Tsitsishvili\ElasticAudit\Support\MetricsExclusions;
 
 class ElasticAuditServiceProvider extends ServiceProvider
@@ -261,6 +268,8 @@ class ElasticAuditServiceProvider extends ServiceProvider
                 readAlias: $app['config']['activity_logs']['index_alias'],
             );
         });
+
+        $this->registerStorageDrivers();
     }
 
     public function boot(): void
@@ -335,6 +344,32 @@ class ElasticAuditServiceProvider extends ServiceProvider
             ElasticAuditHealthCommand::class,
             InstallCommand::class,
         ]);
+    }
+
+    private function registerStorageDrivers(): void
+    {
+        $this->app->singleton(AuditStores::class, function (Application $app): AuditStores {
+            $stores = new AuditStores($app);
+
+            // Moves to the Elasticsearch provider when the packages are split.
+            $stores->extend(AuditStores::HTTP, 'elasticsearch', fn (Container $app) => new ElasticsearchHttpLogStore(
+                $app->make(HttpLogIndexer::class),
+                $app->make(HttpLogDashboardQuery::class),
+                new ElasticsearchRetentionPruner($app->make(LogElasticsearchClientInterface::class)),
+                $app['config']['http_logs']['index_alias'],
+            ));
+            $stores->extend(AuditStores::ACTIVITY, 'elasticsearch', fn (Container $app) => new ElasticsearchActivityLogStore(
+                $app->make(ActivityLogIndexer::class),
+                $app->make(ActivityDashboardQuery::class),
+                new ElasticsearchRetentionPruner($app->make(LogElasticsearchClientInterface::class)),
+                $app['config']['activity_logs']['index_alias'],
+            ));
+
+            return $stores;
+        });
+
+        $this->app->bind(HttpLogStore::class, fn (Application $app): HttpLogStore => $app->make(AuditStores::class)->http());
+        $this->app->bind(ActivityLogStore::class, fn (Application $app): ActivityLogStore => $app->make(AuditStores::class)->activity());
     }
 
     /**
