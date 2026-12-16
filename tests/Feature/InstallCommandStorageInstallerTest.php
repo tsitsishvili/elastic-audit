@@ -44,10 +44,10 @@ class InstallCommandStorageInstallerTest extends TestCase
         ]);
         $this->useInstaller($installer);
 
-        $this->artisan('elastic-audit:install', ['--activity' => true, '--profiles' => true, '--no-interaction' => true])
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--no-interaction' => true])
             ->assertSuccessful();
 
-        $this->assertSame(['activity', 'metrics', 'profiles'], $installer->features);
+        $this->assertSame(['activity', 'http'], $installer->features);
         // STORE_PORT is already set in .env, so it keeps its value and is not reported as written.
         $this->assertSame(
             ['STORE_HOST' => 'store.internal', 'STORE_PASSWORD' => 'pw', 'STORE_API_KEY' => 'key', 'STORE_SECRET' => 'sec', 'STORE_TOKEN' => 'tok'],

@@ -13,6 +13,7 @@ use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
 use function Laravel\Prompts\multiselect;
+use function Laravel\Prompts\select;
 
 class InstallCommand extends Command
 {
@@ -63,6 +64,34 @@ class InstallCommand extends Command
         ],
     ];
 
+    /**
+     * Features whose storage is chosen: the option naming the driver, the question asking for it, and the driver's
+     * .env key and config key.
+     */
+    private const CHOSEN_STORAGE = [
+        'activity' => [
+            'option'   => 'activity-driver',
+            'question' => 'Where should activity logs be stored?',
+            'env'      => 'ACTIVITY_LOGS_DRIVER',
+            'config'   => 'activity_logs.driver',
+        ],
+        'http' => [
+            'option'   => 'http-driver',
+            'question' => 'Where should HTTP logs be stored?',
+            'env'      => 'HTTP_LOGS_DRIVER',
+            'config'   => 'http_logs.driver',
+        ],
+    ];
+
+    /** The driver of the Elasticsearch storage, the default for logs and the only storage for these features. */
+    private const ELASTICSEARCH = 'elasticsearch';
+
+    /** Features stored only in Elasticsearch, so offered only when its installer is registered. */
+    private const ELASTICSEARCH_FEATURES = ['metrics', 'profiles'];
+
+    /** The "What's left" line for the health check, listed once after every storage's steps. */
+    private const HEALTH = 'php artisan elastic-audit:health';
+
     /** Features with a dashboard (on by default), which needs the published assets. */
     private const DASHBOARD_FEATURES = ['activity', 'http', 'metrics'];
 
@@ -83,9 +112,11 @@ class InstallCommand extends Command
         {--metrics : Set up performance monitoring}
         {--profiles : Set up PHP profiles (adds performance monitoring)}
         {--mcp : Set up the MCP server}
+        {--http-driver= : Storage for HTTP logs}
+        {--activity-driver= : Storage for activity logs}
         {--no-elasticsearch : Skip the Elasticsearch steps and print them instead}';
 
-    protected $description = 'Set up Elastic Audit features: config files, .env and Elasticsearch.';
+    protected $description = 'Set up Elastic Audit features: config files, .env and storage.';
 
     /** @var list<string> Storage steps not run and health problems, repeated under "What's left". */
     private array $left = [];
@@ -93,27 +124,62 @@ class InstallCommand extends Command
     /** @var array<string, string> Storage values written to .env this run. */
     private array $written = [];
 
+    /** Whether a storage installer asked for the health report this run. */
+    private bool $healthWanted = false;
+
     public function handle(): int
     {
-        $this->left    = [];
-        $this->written = [];
-        $flagged       = array_values(array_filter(
-            array_keys(self::FEATURES),
-            fn (string $feature): bool => (bool) $this->option('all') || (bool) $this->option($feature),
-        ));
+        $this->left         = [];
+        $this->written      = [];
+        $this->healthWanted = false;
+        $installers         = $this->storageInstallers();
+        $offered            = $this->offeredFeatures($installers);
 
-        if ($flagged === [] && ! $this->input->isInteractive()) {
-            $this->error('Pick features with --all or --activity/--http/--metrics/--profiles/--mcp.');
+        if (array_filter(self::ELASTICSEARCH_FEATURES, fn (string $feature): bool => (bool) $this->option($feature) && ! in_array($feature, $offered, true)) !== []) {
+            $this->error('Performance and PHP profiles are stored only in Elasticsearch. Install it with composer require tsitsishvili/audit-elasticsearch, or leave out --metrics and --profiles.');
 
             return self::FAILURE;
         }
 
-        $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures() : $flagged);
-        $installer = $this->storageInstaller();
+        $flagged = array_values(array_filter(
+            $offered,
+            fn (string $feature): bool => (bool) $this->option('all') || (bool) $this->option($feature),
+        ));
 
-        $this->publishFiles($features, $installer);
-        $this->writeEnvironment($features, checklist: $flagged === [], installer: $installer);
-        $succeeded = $installer === null || $installer->setUp($this, $features);
+        if ($flagged === [] && ! $this->input->isInteractive()) {
+            $this->error('Pick features with --all or '.implode('/', array_map(fn (string $feature): string => "--{$feature}", $offered)).'.');
+
+            return self::FAILURE;
+        }
+
+        if (($unknown = $this->unknownDriver($installers)) !== null) {
+            $this->error($unknown);
+
+            return self::FAILURE;
+        }
+
+        $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures($offered) : $flagged);
+        $drivers   = $this->chooseDrivers($features, $installers);
+        $perDriver = $this->featuresPerDriver($drivers, $installers);
+        $values    = [];
+
+        foreach (array_keys($perDriver) as $driver) {
+            $values += $installers[$driver]->environment($this);
+        }
+
+        $this->publishFiles($features, array_keys($perDriver));
+        $this->writeEnvironment($features, checklist: $flagged === [], offered: $offered, drivers: $drivers, values: $values);
+
+        $succeeded = true;
+
+        foreach ($perDriver as $driver => $driverFeatures) {
+            $succeeded = $installers[$driver]->setUp($this, $driverFeatures) && $succeeded;
+        }
+
+        if ($this->healthWanted && ! in_array(self::HEALTH, $this->left, true)) {
+            $this->showHealth();
+        }
+
         $this->printWhatsLeft($features);
 
         return $succeeded ? self::SUCCESS : self::FAILURE;
@@ -164,10 +230,30 @@ class InstallCommand extends Command
     }
 
     /**
-     * Show the health report and keep its problems for "What's left". It never changes the exit code. For storage
-     * installers.
+     * Ask for the health report. It is shown once, after every storage setup has run, and its problems are kept for
+     * "What's left"; it never changes the exit code. When a storage left steps, health is listed with them instead.
+     * For storage installers.
      */
     public function runHealth(): void
+    {
+        $this->healthWanted = true;
+    }
+
+    /**
+     * List storage steps under "What's left". For storage installers.
+     *
+     * @param  list<string>  $commands  Storage steps not run; health follows them, listed once after every storage's.
+     */
+    public function leaveCommands(array $commands): void
+    {
+        $this->left = [
+            ...array_diff($this->left, [self::HEALTH]),
+            ...array_map(fn (string $command): string => "php artisan {$command}", $commands),
+            self::HEALTH,
+        ];
+    }
+
+    private function showHealth(): void
     {
         $output = new BufferedOutput;
         $this->runCommand('elastic-audit:health', ['--json' => true], $output);
@@ -182,37 +268,144 @@ class InstallCommand extends Command
     }
 
     /**
-     * List storage steps under "What's left". For storage installers.
+     * The tagged storage installers by driver, in tag order; with none, the storage steps are skipped.
      *
-     * @param  list<string>  $commands  Storage steps not run; health always follows them.
+     * @return array<string, StorageInstaller>
      */
-    public function leaveCommands(array $commands): void
+    private function storageInstallers(): array
     {
-        foreach ([...$commands, 'elastic-audit:health'] as $command) {
-            $this->left[] = "php artisan {$command}";
-        }
-    }
+        $installers = [];
 
-    /** The first tagged storage installer; with none, the storage steps are skipped. */
-    private function storageInstaller(): ?StorageInstaller
-    {
         /** @var StorageInstaller $installer */
         foreach ($this->laravel->tagged('elastic-audit.installers') as $installer) {
-            return $installer;
+            $installers[$installer->driver()] ??= $installer;
+        }
+
+        return $installers;
+    }
+
+    /**
+     * @param  array<string, StorageInstaller>  $installers
+     * @return list<string> the features that can be set up, in table order
+     */
+    private function offeredFeatures(array $installers): array
+    {
+        return array_values(array_filter(
+            array_keys(self::FEATURES),
+            fn (string $feature): bool => isset($installers[self::ELASTICSEARCH]) || ! in_array($feature, self::ELASTICSEARCH_FEATURES, true),
+        ));
+    }
+
+    /**
+     * The error for a --*-driver option that names no registered storage, or null.
+     *
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function unknownDriver(array $installers): ?string
+    {
+        foreach (self::CHOSEN_STORAGE as $feature => $storage) {
+            $driver = $this->option($storage['option']);
+
+            if ($driver !== null && ! isset($installers[$driver])) {
+                return "Unknown storage driver [{$driver}] for {$this->featureLabel($feature)}. Available: ".implode(', ', array_keys($installers)).'.';
+            }
         }
 
         return null;
     }
 
-    /** @return array<int|string> */
-    private function askFeatures(): array
+    /**
+     * @param  list<string>  $offered
+     * @return array<int|string>
+     */
+    private function askFeatures(array $offered): array
     {
         return multiselect(
             label: 'Which features do you want to set up?',
-            options: array_map(fn (array $feature): string => str_pad($feature['label'], 16).$feature['hint'], self::FEATURES),
-            default: $this->enabledFeatures(),
+            options: array_map(
+                fn (array $feature): string => str_pad($feature['label'], 16).$feature['hint'],
+                array_intersect_key(self::FEATURES, array_flip($offered)),
+            ),
+            default: array_values(array_intersect($this->enabledFeatures(), $offered)),
             required: 'Pick at least one feature.',
         );
+    }
+
+    /**
+     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use Elasticsearch; the
+     * logs use their --*-driver option, else the answer to the storage question, else the default.
+     *
+     * @param  list<string>  $features
+     * @param  array<string, StorageInstaller>  $installers
+     * @return array<string, string>
+     */
+    private function chooseDrivers(array $features, array $installers): array
+    {
+        $drivers = [];
+
+        foreach ($features as $feature) {
+            if (in_array($feature, self::ELASTICSEARCH_FEATURES, true)) {
+                $drivers[$feature] = self::ELASTICSEARCH;
+            } elseif (isset(self::CHOSEN_STORAGE[$feature]) && $installers !== []) {
+                $drivers[$feature] = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $installers);
+            }
+        }
+
+        return $drivers;
+    }
+
+    /**
+     * The option, else the answer to the question (asked only when the run is interactive and more than one storage is
+     * registered), else the default: the configured driver when it is registered (so a re-run keeps the storage), else
+     * Elasticsearch, else the first storage.
+     *
+     * @param  array{option: string, question: string, env: string, config: string}  $storage
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function chooseDriver(array $storage, array $installers): string
+    {
+        if ($this->option($storage['option']) !== null) {
+            return (string) $this->option($storage['option']);
+        }
+
+        $configured = (string) config($storage['config']);
+        $default    = match (true) {
+            isset($installers[$configured])         => $configured,
+            isset($installers[self::ELASTICSEARCH]) => self::ELASTICSEARCH,
+            default                                 => (string) array_key_first($installers),
+        };
+
+        if (! $this->input->isInteractive() || count($installers) === 1) {
+            return $default;
+        }
+
+        return (string) select(
+            label: $storage['question'],
+            options: array_map(fn (StorageInstaller $installer): string => $installer->label(), $installers),
+            default: $default,
+        );
+    }
+
+    /**
+     * The chosen features per storage that at least one of them uses, in tag order.
+     *
+     * @param  array<string, string>  $drivers
+     * @param  array<string, StorageInstaller>  $installers
+     * @return array<string, list<string>>
+     */
+    private function featuresPerDriver(array $drivers, array $installers): array
+    {
+        $perDriver = [];
+
+        foreach (array_keys($installers) as $driver) {
+            $features = array_keys($drivers, $driver, true);
+
+            if ($features !== []) {
+                $perDriver[$driver] = $features;
+            }
+        }
+
+        return $perDriver;
     }
 
     /**
@@ -230,14 +423,15 @@ class InstallCommand extends Command
     }
 
     /**
-     * Publish the storage's config (tag elastic-audit-{driver}), each feature's files and the dashboard assets.
+     * Publish each storage's files (tag elastic-audit-{driver}), each feature's files and the dashboard assets.
      *
      * @param  list<string>  $features
+     * @param  list<string>  $drivers  the storages the features use
      */
-    private function publishFiles(array $features, ?StorageInstaller $installer): void
+    private function publishFiles(array $features, array $drivers): void
     {
         $tags = array_values(array_filter([
-            $installer === null ? null : 'elastic-audit-'.$installer->driver(),
+            ...array_map(fn (string $driver): string => 'elastic-audit-'.$driver, $drivers),
             ...array_map(fn (string $feature): ?string => self::FEATURES[$feature]['tag'], $features),
             array_intersect($features, self::DASHBOARD_FEATURES) !== [] ? 'elastic-audit-assets' : null,
         ]));
@@ -246,18 +440,60 @@ class InstallCommand extends Command
             fn (string $tag): array => array_values(ServiceProvider::pathsToPublish(null, $tag)),
             $tags,
         ));
-        $existed = array_values(array_filter($targets, 'file_exists'));
+        $existed    = array_values(array_filter($targets, 'file_exists'));
+        $migrations = database_path('migrations');
+        $before     = in_array($migrations, $targets, true) ? $this->migrationFiles($migrations) : null;
 
         $this->callSilently('vendor:publish', ['--tag' => $tags]);
 
-        foreach ($targets as $target) {
+        foreach (array_diff($targets, [$migrations]) as $target) {
             $this->line((in_array($target, $existed, true) ? 'Kept ' : 'Published ').Str::after($target, base_path().DIRECTORY_SEPARATOR));
+        }
+
+        if ($before !== null) {
+            $this->keepOneCopyOfEachMigration($migrations, $before);
         }
 
         // A config file the developer already had is never edited.
         if (in_array('http', $features, true) && ! in_array(config_path('http_logs.php'), $existed, true)) {
             $this->pointHttpConfigAtPublishedEnums(config_path('http_logs.php'));
         }
+    }
+
+    /**
+     * vendor:publish dates each migration it copies, so a migration the app already has, under any date, arrives again
+     * under a new name. Remove those new copies, so a re-run never adds a migration twice, and list each one once.
+     *
+     * @param  list<string>  $before  the directory's migration files before publishing
+     */
+    private function keepOneCopyOfEachMigration(string $directory, array $before): void
+    {
+        $had = [];
+
+        foreach ($before as $file) {
+            $had[$this->withoutDate($file)] = $file;
+        }
+
+        foreach (array_diff($this->migrationFiles($directory), $before) as $file) {
+            $kept = $had[$this->withoutDate($file)] ?? null;
+
+            if ($kept !== null) {
+                unlink($directory.DIRECTORY_SEPARATOR.$file);
+            }
+
+            $this->line(($kept === null ? 'Published ' : 'Kept ').Str::after($directory.DIRECTORY_SEPARATOR.($kept ?? $file), base_path().DIRECTORY_SEPARATOR));
+        }
+    }
+
+    /** @return list<string> */
+    private function migrationFiles(string $directory): array
+    {
+        return array_map('basename', glob($directory.DIRECTORY_SEPARATOR.'*.php') ?: []);
+    }
+
+    private function withoutDate(string $migration): string
+    {
+        return (string) preg_replace('/^\d{4}_\d{2}_\d{2}_\d{6}_/', '', $migration);
     }
 
     private function pointHttpConfigAtPublishedEnums(string $path): void
@@ -278,15 +514,25 @@ class InstallCommand extends Command
         file_put_contents($path, $contents);
     }
 
-    /** @param  list<string>  $features */
-    private function writeEnvironment(array $features, bool $checklist, ?StorageInstaller $installer): void
+    /**
+     * @param  list<string>  $features
+     * @param  list<string>  $offered
+     * @param  array<string, string>  $drivers  per feature, its storage driver
+     * @param  array<string, string>  $values  the storages' env values
+     */
+    private function writeEnvironment(array $features, bool $checklist, array $offered, array $drivers, array $values): void
     {
         $switches = [];
 
-        // The checklist shows every feature, so it writes every switch; flags only switch features on.
+        // The checklist shows every offered feature, so it writes their switches; flags only switch features on. A
+        // chosen storage driver is a choice just made too, so like a switch it replaces the value .env has.
         foreach (self::FEATURES as $key => $feature) {
-            if ($checklist || in_array($key, $features, true)) {
+            if (($checklist && in_array($key, $offered, true)) || in_array($key, $features, true)) {
                 $switches[$feature['env']] = in_array($key, $features, true) ? 'true' : 'false';
+            }
+
+            if (isset(self::CHOSEN_STORAGE[$key], $drivers[$key])) {
+                $switches[self::CHOSEN_STORAGE[$key]['env']] = $drivers[$key];
             }
         }
 
@@ -297,7 +543,6 @@ class InstallCommand extends Command
             $this->warn('.env could not be parsed, so it was left unchanged.');
         }
 
-        $values = $installer?->environment($this) ?? [];
         // Keys .env already sets keep their values; empty ones (KEY="" too) are filled by overwriting. An unparsable
         // .env cannot say which keys it sets, so all of them are printed.
         $newValues = $parsable ? array_filter($values, fn (string $key): bool => ! $env->has($key), ARRAY_FILTER_USE_KEY) : $values;
@@ -343,7 +588,7 @@ class InstallCommand extends Command
     }
 
     /**
-     * Apply the written switches to this process's config, so later steps use them.
+     * Apply the written switches and drivers to this process's config, so later steps use them.
      *
      * @param  array<string, string>  $switches
      */
@@ -352,6 +597,12 @@ class InstallCommand extends Command
         foreach (self::FEATURES as $feature) {
             if (isset($switches[$feature['env']])) {
                 config([$feature['switch'] => $switches[$feature['env']] === 'true']);
+            }
+        }
+
+        foreach (self::CHOSEN_STORAGE as $storage) {
+            if (isset($switches[$storage['env']])) {
+                config([$storage['config'] => $switches[$storage['env']]]);
             }
         }
     }

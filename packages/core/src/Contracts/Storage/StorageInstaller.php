@@ -12,9 +12,9 @@ use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 interface StorageInstaller
 {
     /**
-     * Runs the storage setup; false stops the installer with exit 1.
+     * Runs the storage setup; false makes the installer exit with 1.
      *
-     * @param  list<string>  $features
+     * @param  list<string>  $features  the chosen features this storage holds
      */
     public function setUp(InstallCommand $command, array $features): bool;
 

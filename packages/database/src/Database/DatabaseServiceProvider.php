@@ -9,7 +9,7 @@ use Illuminate\Support\ServiceProvider;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 
 /**
- * The database driver: config, migrations and (as they are added) the database stores, health check and installer.
+ * The database driver: config, migrations, the database stores, health check and installer.
  */
 class DatabaseServiceProvider extends ServiceProvider
 {
@@ -20,6 +20,7 @@ class DatabaseServiceProvider extends ServiceProvider
         $this->registerStores();
 
         $this->app->tag([DatabaseHealthCheck::class], 'elastic-audit.health-checks');
+        $this->app->tag([DatabaseInstaller::class], 'elastic-audit.installers');
     }
 
     public function boot(): void
