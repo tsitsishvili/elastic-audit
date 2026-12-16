@@ -75,6 +75,39 @@ class HealthCheckDriversTest extends TestCase
         $this->assertSame(2, count(array_keys($this->client->calls, 'existsAlias', true)));
     }
 
+    public function test_lifecycle_retain_forever_check_skips_subsystems_stored_elsewhere(): void
+    {
+        config([
+            'log_elasticsearch.lifecycle.enabled'        => true,
+            'log_elasticsearch.lifecycle.delete_enabled' => true,
+            'elastic_audit_metrics.enabled'              => true,
+            'elastic_audit_metrics.profiles.enabled'     => false,
+            'http_logs.driver'                           => 'memory',
+            'http_logs.retain_forever'                   => true,
+            'activity_logs.driver'                       => 'memory',
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('HTTP logs: default document retention is forever.')
+            ->expectsOutputToContain('Lifecycle index deletion enabled')
+            ->doesntExpectOutputToContain('HTTP logs: retain_forever cannot guarantee')
+            ->assertSuccessful();
+    }
+
+    public function test_lifecycle_retain_forever_check_still_covers_elasticsearch_subsystems(): void
+    {
+        config([
+            'log_elasticsearch.lifecycle.enabled'        => true,
+            'log_elasticsearch.lifecycle.delete_enabled' => true,
+            'http_logs.driver'                           => 'elasticsearch',
+            'http_logs.retain_forever'                   => true,
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('HTTP logs: retain_forever cannot guarantee permanent storage while lifecycle index deletion is enabled.')
+            ->assertFailed();
+    }
+
     public function test_health_runs_the_core_checks_when_the_cluster_is_unreachable(): void
     {
         $client = new class extends FakeLogElasticsearchClient

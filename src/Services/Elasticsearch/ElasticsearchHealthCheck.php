@@ -655,8 +655,10 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 $report->success("Lifecycle index deletion enabled: delete_after={$deleteAfter}.");
             }
 
-            foreach (['HTTP logs' => 'http_logs', 'Activity logs' => 'activity_logs'] as $label => $configKey) {
-                $checked = (bool) config("{$configKey}.enabled", false);
+            // Index deletion only reaches Elasticsearch indexes; logs stored elsewhere keep their own retention.
+            foreach (['HTTP logs' => AuditStores::HTTP, 'Activity logs' => AuditStores::ACTIVITY] as $label => $configKey) {
+                $checked = (bool) config("{$configKey}.enabled", false)
+                    && $this->stores->driver($configKey) === 'elasticsearch';
 
                 if ($checked && config("{$configKey}.retain_forever", false) === true) {
                     $report->error("{$label}: retain_forever cannot guarantee permanent storage while lifecycle index deletion is enabled.");
