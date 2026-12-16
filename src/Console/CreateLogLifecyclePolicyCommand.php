@@ -48,13 +48,16 @@ class CreateLogLifecyclePolicyCommand extends Command
         return self::SUCCESS;
     }
 
-    /** Reads driver names and the metrics flag only; it never resolves a store. */
+    /**
+     * A subsystem uses Elasticsearch when it is enabled and its driver is elasticsearch.
+     * Reads config and driver names only; it never resolves a store.
+     */
     private function usesElasticsearch(): bool
     {
         $stores = $this->laravel->make(AuditStores::class);
 
-        return $stores->driver(AuditStores::HTTP) === 'elasticsearch'
-            || $stores->driver(AuditStores::ACTIVITY) === 'elasticsearch'
+        return ((bool) config('http_logs.enabled', false) && $stores->driver(AuditStores::HTTP) === 'elasticsearch')
+            || ((bool) config('activity_logs.enabled', true) && $stores->driver(AuditStores::ACTIVITY) === 'elasticsearch')
             || (bool) config('elastic_audit_metrics.enabled');
     }
 }

@@ -56,6 +56,19 @@ class HealthCheckDriversTest extends TestCase
         $this->assertSame([], $this->client->calls, 'Elasticsearch must not be contacted, not even pinged.');
     }
 
+    public function test_health_skips_elasticsearch_when_only_a_disabled_subsystem_keeps_its_default_driver(): void
+    {
+        // HTTP logs keep their default elasticsearch driver but are off; nothing else uses the cluster.
+        config(['http_logs.enabled' => false, 'activity_logs.driver' => 'memory']);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('Activity logs: driver=memory.')
+            ->doesntExpectOutputToContain('Elasticsearch cluster')
+            ->assertExitCode(0);
+
+        $this->assertSame([], $this->client->calls, 'Elasticsearch must not be contacted, not even pinged.');
+    }
+
     public function test_health_checks_each_subsystem_with_its_own_driver(): void
     {
         config(['http_logs.driver' => 'memory', 'activity_logs.driver' => 'elasticsearch']);

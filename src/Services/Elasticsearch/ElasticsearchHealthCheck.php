@@ -34,7 +34,12 @@ final class ElasticsearchHealthCheck implements HealthCheck
         $activityOnElasticsearch = $this->stores->driver(AuditStores::ACTIVITY) === 'elasticsearch';
         $metricsEnabled          = (bool) config('elastic_audit_metrics.enabled', false);
 
-        if (! $httpOnElasticsearch && ! $activityOnElasticsearch && ! $metricsEnabled && ! $all) {
+        // A disabled subsystem keeping its default driver does not make the cluster required.
+        $usesElasticsearch = ((bool) config('http_logs.enabled', false) && $httpOnElasticsearch)
+            || ((bool) config('activity_logs.enabled', true) && $activityOnElasticsearch)
+            || $metricsEnabled;
+
+        if (! $usesElasticsearch && ! $all) {
             return;
         }
 

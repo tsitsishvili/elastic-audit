@@ -136,6 +136,22 @@ class StorageDriverCommandsTest extends TestCase
         $this->assertSame([], $this->client->calls);
     }
 
+    public function test_lifecycle_policy_skips_when_only_a_disabled_subsystem_keeps_the_elasticsearch_driver(): void
+    {
+        // HTTP logs keep their default elasticsearch driver but are off.
+        config([
+            'http_logs.enabled'             => false,
+            'activity_logs.driver'          => 'memory',
+            'elastic_audit_metrics.enabled' => false,
+        ]);
+
+        $this->artisan('elastic-audit:lifecycle-policy')
+            ->expectsOutput('No subsystem stores logs in Elasticsearch, so there is no lifecycle policy to create.')
+            ->assertExitCode(0);
+
+        $this->assertSame([], $this->client->calls);
+    }
+
     public function test_lifecycle_policy_runs_when_metrics_are_on(): void
     {
         config([
