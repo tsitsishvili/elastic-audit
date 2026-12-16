@@ -7,11 +7,13 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature\Mcp;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Mcp\Server\McpServiceProvider;
+use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\ExplainTraceTool;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\MetricsTraceSpanSource;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
@@ -33,6 +35,8 @@ class ExplainTraceToolTest extends TestCase
 
         Queue::fake();
         config(['http_logs.enabled' => true, 'elastic_audit_metrics.enabled' => true]);
+        // The span source is bound when the provider registers; this test enables metrics afterwards.
+        $this->app->bind(TraceSpanSource::class, MetricsTraceSpanSource::class);
         $this->tid                    = str_repeat('a', 32);
         $this->client                 = new FakeLogElasticsearchClient;
         $this->client->searchResolver = function (array $params): array {

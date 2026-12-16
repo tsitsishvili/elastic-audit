@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Throwable;
+use Tsitsishvili\ElasticAudit\Contracts\ActiveTraceProvider;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ApplicationMetricContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
@@ -22,7 +23,7 @@ use Tsitsishvili\ElasticAudit\Support\ExecutionContextId;
 use Tsitsishvili\ElasticAudit\Support\PackageConfig;
 use Tsitsishvili\ElasticAudit\Support\TraceContext;
 
-final class MetricsRecorder
+final class MetricsRecorder implements ActiveTraceProvider
 {
     /** @var array<string, array<string, ApplicationMetricContext>> */
     private array $contexts = [];

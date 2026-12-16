@@ -6,9 +6,9 @@ namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Mcp\McpAuditTrail;
 
 #[IsReadOnly]
@@ -39,8 +39,8 @@ final class ListFilterValuesTool extends AuditTool
 
         foreach ($allowed as $source) {
             $result[$source] = $source === DashboardAccess::ACTIVITY
-                ? app(ActivityDashboardQuery::class)->filterOptions()
-                : app(HttpLogDashboardQuery::class)->filterOptions();
+                ? app(ActivityLogStore::class)->filterOptions()
+                : app(HttpLogStore::class)->filterOptions();
         }
 
         if (isset($result[DashboardAccess::ACTIVITY]['actions'])) {

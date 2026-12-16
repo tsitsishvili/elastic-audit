@@ -42,9 +42,11 @@ use Tsitsishvili\ElasticAudit\Console\RolloverActivityLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverHttpLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverProfilesIndexCommand;
+use Tsitsishvili\ElasticAudit\Contracts\ActiveTraceProvider;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAssets;
 use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
@@ -65,6 +67,7 @@ use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogSto
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\MetricsTraceSpanSource;
 use Tsitsishvili\ElasticAudit\Services\EndpointNormalizer;
 use Tsitsishvili\ElasticAudit\Services\ExcimerFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Services\HttpLogger;
@@ -195,6 +198,12 @@ class ElasticAuditServiceProvider extends ServiceProvider
             sourceResolver: $app->make(AuditSourceResolver::class),
         ));
         $this->app->singleton(OutgoingTracePropagation::class);
+        $this->app->alias(MetricsRecorder::class, ActiveTraceProvider::class);
+
+        // Moves to the Elasticsearch provider when the packages are split.
+        if ((bool) $this->app['config']->get('elastic_audit_metrics.enabled', false)) {
+            $this->app->bind(TraceSpanSource::class, MetricsTraceSpanSource::class);
+        }
         $this->app->singleton(ApplicationMetricsSubscriber::class);
 
         $this->app->singleton(HttpPayloadRedactorResolver::class, fn (Application $app): HttpPayloadRedactorResolver => new HttpPayloadRedactorResolver(

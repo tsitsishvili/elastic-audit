@@ -6,9 +6,9 @@ namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Mcp\AccessDenied;
 use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
 
@@ -49,8 +49,8 @@ final class GetEventTool extends AuditTool
         }
 
         $doc = $source === DashboardAccess::ACTIVITY
-            ? app(ActivityDashboardQuery::class)->find($arguments['event_id'])
-            : app(HttpLogDashboardQuery::class)->find($arguments['event_id']);
+            ? app(ActivityLogStore::class)->find($arguments['event_id'])
+            : app(HttpLogStore::class)->find($arguments['event_id']);
 
         if ($doc !== null && $source === DashboardAccess::ACTIVITY
             && str_starts_with((string) data_get($doc, 'action'), self::EXCLUDED_ACTION_PREFIX)) {

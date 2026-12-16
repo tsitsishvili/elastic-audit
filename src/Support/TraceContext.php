@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Support;
 
 use Throwable;
-use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
+use Tsitsishvili\ElasticAudit\Contracts\ActiveTraceProvider;
 
 final readonly class TraceContext
 {
@@ -94,11 +94,11 @@ final readonly class TraceContext
     public static function active(): ?self
     {
         try {
-            if (! config('elastic_audit_metrics.enabled') || ! app()->bound(MetricsRecorder::class)) {
+            if (! config('elastic_audit_metrics.enabled') || ! app()->bound(ActiveTraceProvider::class)) {
                 return null;
             }
 
-            return app(MetricsRecorder::class)->propagationContext();
+            return app(ActiveTraceProvider::class)->propagationContext();
         } catch (Throwable) {
             return null;
         }

@@ -7,7 +7,7 @@ namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
 
@@ -67,7 +67,7 @@ final class SearchActivityTool extends AuditTool
     {
         [$page, $perPage] = $this->pagination($arguments);
 
-        $found = app(ActivityDashboardQuery::class)->search(
+        $found = app(ActivityLogStore::class)->search(
             ['exclude_action_prefix' => self::EXCLUDED_ACTION_PREFIX, 'timezone' => config('app.timezone')]
                 + $this->dateRange($arguments)
                 + Arr::only($arguments, [...self::STRING_FILTERS, 'success']),

@@ -6,9 +6,9 @@ namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceLookup;
 
 /** Resolves a pasted trace ID, traceparent, request ID or event ID to the page that shows it. */
@@ -21,8 +21,8 @@ final class TraceSearchController
 
     public function __invoke(
         Request $request,
-        HttpLogDashboardQuery $http,
-        ActivityDashboardQuery $activity,
+        HttpLogStore $http,
+        ActivityLogStore $activity,
         DashboardAccess $access,
     ): Response {
         $raw = $request->query('id');

@@ -9,10 +9,10 @@ use Illuminate\Support\Facades\Log;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use RuntimeException;
 use Throwable;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
-use Tsitsishvili\ElasticAudit\Dashboard\MetricsDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceLookup;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceTimeline;
 use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
@@ -111,8 +111,10 @@ final class ExplainTraceTool extends AuditTool
             }
         };
 
-        if (in_array(DashboardAccess::METRICS, $allowed, true)
-            && ($result = $attempt(DashboardAccess::METRICS, fn () => app(MetricsDashboardQuery::class)->trace($traceId))) !== null) {
+        $spans = in_array(DashboardAccess::METRICS, $allowed, true) && app()->bound(TraceSpanSource::class);
+
+        if ($spans
+            && ($result = $attempt(DashboardAccess::METRICS, fn () => app(TraceSpanSource::class)->forTrace($traceId))) !== null) {
             $metrics      = $result['hits'];
             $metricsTotal = $result['total'];
 
@@ -123,7 +125,7 @@ final class ExplainTraceTool extends AuditTool
 
         foreach ($audit as $source) {
             $filters = ['trace_id' => $traceId];
-            $query   = $source === DashboardAccess::ACTIVITY ? app(ActivityDashboardQuery::class) : app(HttpLogDashboardQuery::class);
+            $query   = $source === DashboardAccess::ACTIVITY ? app(ActivityLogStore::class) : app(HttpLogStore::class);
 
             if ($source === DashboardAccess::ACTIVITY) {
                 $filters['exclude_action_prefix'] = self::EXCLUDED_ACTION_PREFIX;
@@ -140,7 +142,7 @@ final class ExplainTraceTool extends AuditTool
             }
         }
 
-        $queried = count($audit) + (in_array(DashboardAccess::METRICS, $allowed, true) ? 1 : 0);
+        $queried = count($audit) + ($spans ? 1 : 0);
 
         // Nothing could be read at all: that is an outage, not an empty trace.
         if ($queried > 0 && count($failed) === $queried) {

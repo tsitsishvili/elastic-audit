@@ -6,6 +6,8 @@ namespace Tsitsishvili\ElasticAudit\Dashboard;
 
 use Illuminate\Support\Facades\Log;
 use Throwable;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 
 /** Resolves a pasted trace ID, traceparent or request ID to a trace ID or to the audit entries that carry it. */
 final class TraceLookup
@@ -15,8 +17,8 @@ final class TraceLookup
     private const TRACE_ID = '/^[0-9a-f]{32}$/i';
 
     public function __construct(
-        private readonly HttpLogDashboardQuery $http,
-        private readonly ActivityDashboardQuery $activity,
+        private readonly HttpLogStore $http,
+        private readonly ActivityLogStore $activity,
     ) {}
 
     /** The lower-case trace ID of a traceparent or a 32-hex value, otherwise null. */

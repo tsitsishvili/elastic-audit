@@ -7,8 +7,8 @@ namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
 
 #[IsReadOnly]
@@ -69,7 +69,7 @@ final class SearchHttpLogsTool extends AuditTool
     {
         [$page, $perPage] = $this->pagination($arguments);
 
-        $found = app(HttpLogDashboardQuery::class)->search(
+        $found = app(HttpLogStore::class)->search(
             ['timezone' => config('app.timezone')]
                 + $this->dateRange($arguments)
                 + Arr::only($arguments, [...self::STRING_FILTERS, 'direction', 'success', 'timeout']),
