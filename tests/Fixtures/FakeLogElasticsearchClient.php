@@ -27,6 +27,9 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
         'hits' => ['total' => ['value' => 0], 'hits' => []],
     ];
 
+    /** @var list<array<string, mixed>> Captured params from every bulk() call. */
+    public array $bulks = [];
+
     /** Optional resolver to return different responses per call. */
     public ?Closure $searchResolver = null;
 
@@ -53,7 +56,10 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function index(array $params): void {}
 
-    public function bulk(array $params): void {}
+    public function bulk(array $params): void
+    {
+        $this->bulks[] = $params;
+    }
 
     public function deleteByQuery(array $params): array
     {
