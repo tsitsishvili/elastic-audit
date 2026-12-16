@@ -11,9 +11,8 @@ use Illuminate\Support\LazyCollection;
 use stdClass;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
-use Tsitsishvili\ElasticAudit\Database\Support\EpochExpression;
 use Tsitsishvili\ElasticAudit\Database\Support\FilterRange;
-use Tsitsishvili\ElasticAudit\Database\Support\TimeBuckets;
+use Tsitsishvili\ElasticAudit\Database\Support\OverviewBuckets;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\Records\HttpLogRecord;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
@@ -56,12 +55,6 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     /** Rows deleted per prune statement, so no single delete holds its locks for long. */
     private const PRUNE_BATCH = 1000;
-
-    /**
-     * Seconds of UTC time the overview groups rows by in SQL. Every zone offset in use is a whole number of quarter
-     * hours, so each slot lies inside one local hour and one local day, and slots fold into buckets exactly.
-     */
-    private const SLOT_SECONDS = 900;
 
     /** Providers in the overview, as many as the Elasticsearch store lists. */
     private const OVERVIEW_PROVIDERS = 20;
@@ -183,34 +176,22 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     public function overview(array $filters): HttpLogOverview
     {
-        $interval = in_array($filters['interval'] ?? null, ['1h', '1d'], true) ? (string) $filters['interval'] : '1h';
-        $timezone = empty($filters['timezone']) ? 'UTC' : (string) $filters['timezone'];
-
-        [$from, $to] = FilterRange::histogramBounds($filters);
-
-        // A window too wide to chart is refused before its rows are scanned; one that rows widen is refused by range().
-        if ($from !== null && $to !== null) {
-            TimeBuckets::ensureWithinLimit($from, $to, $interval, $timezone);
-        }
+        // A from–to window too wide to chart is refused here, before any row is read; one that rows widen, by fill().
+        $window = OverviewBuckets::fromFilters($filters);
 
         [$statusClasses, $directions] = $this->classesAndDirections($filters);
 
-        $classes   = array_map(strval(...), array_keys($statusClasses));
-        $total     = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
-        $totals    = [];
-        $firstSlot = $lastSlot = null;
+        $classes = array_map(strval(...), array_keys($statusClasses));
+        $total   = $successCount = $timeoutCount = $latencySum = $latencyCount = 0;
+        $totals  = [];
 
         // Each slot's row is folded as it streams in, so nothing is kept per slot.
         foreach ($this->slots($filters, $classes) as $slot) {
-            $time      = (int) $slot->slot_start;
-            $start     = TimeBuckets::startFor(CarbonImmutable::createFromTimestampUTC($time), $interval, $timezone);
+            $start     = $window->bucketOf((int) $slot->slot_start);
             $bucket    = $totals[$start] ?? self::EMPTY_BUCKET;
             $hits      = (int) $slot->hits;
             $latency   = (int) $slot->latency_sum;
             $latencies = (int) $slot->latency_count;
-
-            $firstSlot = $firstSlot === null ? $time : min($firstSlot, $time);
-            $lastSlot  = $lastSlot === null ? $time : max($lastSlot, $time);
 
             $total += $hits;
             $successCount += (int) $slot->successes;
@@ -243,7 +224,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
             latencyAvgMs: self::average($latencySum, $latencyCount),
             latencyP95Ms: $this->latencyP95($filters, $latencyCount),
             providers: $this->providers($filters),
-            buckets: $this->buckets($from, $to, $totals, $firstSlot, $lastSlot, $interval, $timezone),
+            buckets: $this->buckets($window->fill($totals, self::EMPTY_BUCKET)),
         );
     }
 
@@ -363,8 +344,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
      */
     private function slots(array $filters, array $classes): LazyCollection
     {
-        $epoch = EpochExpression::for($this->connection, 'occurred_at');
-        $slot  = "{$epoch} - {$epoch} % ".self::SLOT_SECONDS;
+        $slot  = OverviewBuckets::slotExpression($this->connection, 'occurred_at');
         $query = $this->filtered($filters)
             ->selectRaw("{$slot} as slot_start, count(*) as hits")
             ->selectRaw('sum(http_latency_ms) as latency_sum, count(http_latency_ms) as latency_count')
@@ -427,38 +407,18 @@ final class DatabaseHttpLogStore implements HttpLogStore
     }
 
     /**
-     * The time buckets, filled with empty ones as Elasticsearch fills a histogram with `extended_bounds`: across the
-     * whole from–to window when both are set, and widened to every bucket with rows. Without both, from the first
-     * bucket with rows to the last.
+     * The overview's time buckets, from the totals of every bucket in the window.
      *
-     * @param  ?CarbonImmutable  $from  the `from` filter as FilterRange::histogramBounds() reads it
-     * @param  ?CarbonImmutable  $to  the `to` filter as FilterRange::histogramBounds() reads it
-     * @param  array<string, array{count: int, status_classes: array<string, int>, latency_sum: int, latency_count: int}>  $totals  by bucket start
-     * @param  ?int  $firstSlot  Unix timestamp of the first slot with rows
-     * @param  ?int  $lastSlot  Unix timestamp of the last slot with rows
+     * @param  array<string, array{count: int, status_classes: array<string, int>, latency_sum: int, latency_count: int}>  $totals  by bucket start, in order
      * @return list<HttpLogOverviewBucket>
      */
-    private function buckets(?CarbonImmutable $from, ?CarbonImmutable $to, array $totals, ?int $firstSlot, ?int $lastSlot, string $interval, string $timezone): array
+    private function buckets(array $totals): array
     {
-        $times = $firstSlot === null || $lastSlot === null ? [] : [$firstSlot, $lastSlot];
-
-        if ($from !== null && $to !== null && $from <= $to) {
-            array_push($times, $from->getTimestamp(), $to->getTimestamp());
-        }
-
-        if ($times === []) {
-            return [];
-        }
-
-        $first   = CarbonImmutable::createFromTimestampUTC(min($times));
-        $last    = CarbonImmutable::createFromTimestampUTC(max($times));
         $buckets = [];
 
-        foreach (TimeBuckets::range($first, $last, $interval, $timezone) as $start) {
-            $bucket = $totals[$start] ?? self::EMPTY_BUCKET;
-
+        foreach ($totals as $start => $bucket) {
             $buckets[] = new HttpLogOverviewBucket(
-                start: $start,
+                start: (string) $start,
                 count: $bucket['count'],
                 statusClasses: self::ranked($bucket['status_classes']),
                 latencyAvgMs: self::average($bucket['latency_sum'], $bucket['latency_count']),

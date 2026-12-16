@@ -43,9 +43,15 @@ final class TimeBuckets
      */
     public static function startFor(CarbonImmutable $utc, string $interval, string $timezone): string
     {
-        $zone = new DateTimeZone($timezone);
+        return self::startForTimestamp($utc->getTimestamp(), $interval, new DateTimeZone($timezone));
+    }
 
-        return self::format(self::start($utc->getTimestamp(), $interval, $zone), $zone);
+    /**
+     * The start of the bucket that holds a Unix timestamp: startFor() without building a date and a zone for each call.
+     */
+    public static function startForTimestamp(int $timestamp, string $interval, DateTimeZone $zone): string
+    {
+        return self::format(self::start($timestamp, $interval, $zone), $zone);
     }
 
     /**
