@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Records\HttpLogRecord;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
@@ -25,12 +26,21 @@ abstract class HttpLogStoreContractTest extends TestCase
 {
     public function test_written_record_reads_back_identically(): void
     {
-        $data = LogDataFactory::http();
+        // Header and body keys out of alphabetical order, and a float with a zero fraction, as real payloads have them.
+        $payload = new RedactedHttpPayload(
+            ['x-request-id' => ['req-123'], 'accept' => ['application/json']],
+            ['order_id' => 1, 'amount' => 2.0, 'status' => 'ok'],
+            null,
+            null,
+            false,
+        );
+        $data = LogDataFactory::http(['request' => $payload, 'response' => $payload]);
 
         $this->store()->write($data);
         $this->afterWrite();
 
-        $this->assertEquals(
+        // assertSame: the record comes back as written, keys in the same order at every level and values of the same type.
+        $this->assertSame(
             HttpLogRecord::fromData($data) + ['_id' => $data->eventId],
             $this->store()->find($data->eventId),
         );

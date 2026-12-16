@@ -22,12 +22,14 @@ abstract class ActivityLogStoreContractTest extends TestCase
 {
     public function test_written_record_reads_back_identically(): void
     {
-        $data = LogDataFactory::activity();
+        // Metadata keys out of alphabetical order and a float with a zero fraction; the changes nest `old` before `new`.
+        $data = LogDataFactory::activity(['metadata' => ['ip' => '127.0.0.1', 'amount' => 2.0, 'channel' => 'web']]);
 
         $this->store()->write($data);
         $this->afterWrite();
 
-        $this->assertEquals(
+        // assertSame: the record comes back as written, keys in the same order at every level and values of the same type.
+        $this->assertSame(
             ActivityLogRecord::fromData($data) + ['_id' => $data->eventId],
             $this->store()->find($data->eventId),
         );

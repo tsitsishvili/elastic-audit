@@ -41,7 +41,8 @@ return new class extends Migration
             $table->boolean('success')->nullable();
             $table->unsignedSmallInteger('retention_days')->nullable();
             $table->dateTime('expires_at', precision: 3)->nullable();
-            $table->json('document');
+            // Text, not JSON: MySQL's JSON type re-sorts object keys, and a record must read back exactly as written.
+            $table->longText('document');
 
             $table->index('occurred_at');
             $table->index(['provider', 'occurred_at']);
