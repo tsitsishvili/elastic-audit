@@ -16,6 +16,14 @@ jobs:
     if: github.repository == 'tsitsishvili/elastic-audit'
     runs-on: ubuntu-latest
 
+    # A release pushes the v7.x commit and then the tag in quick succession. Queue the runs per package so the tag run
+    # clones the split repository after the branch run has pushed, and the two never race on the same branch. Cut tags
+    # from the tip of v7.x only: the tag run also pushes to v7.x when the content differs, so tagging an older commit
+    # would rewind the split repository's branch.
+    concurrency:
+      group: split-${{ matrix.package.directory }}
+      cancel-in-progress: false
+
     strategy:
       fail-fast: false
       matrix:
