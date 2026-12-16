@@ -10,7 +10,7 @@ use Illuminate\Routing\Router;
 use InvalidArgumentException;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
-use Tsitsishvili\ElasticAudit\Support\MetricsExclusions;
+use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
 
 /**
  * Answers "would this viewer get into that dashboard?" from inside the metrics dashboard, without running any middleware.
@@ -67,7 +67,7 @@ final class DashboardAccess
     private function probe(Request $request, string $dashboard): Request
     {
         $probe = $request->duplicate();
-        $probe->server->set('REQUEST_URI', $request->getBaseUrl().'/'.MetricsExclusions::dashboardPrefix($this->config($dashboard), self::PATHS[$dashboard]));
+        $probe->server->set('REQUEST_URI', $request->getBaseUrl().'/'.DashboardPrefix::resolve($this->config($dashboard), self::PATHS[$dashboard]));
 
         return $probe;
     }

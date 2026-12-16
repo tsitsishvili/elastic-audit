@@ -40,7 +40,7 @@ use Tsitsishvili\ElasticAudit\Services\Redactors\SensitiveDataRedactor;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
-use Tsitsishvili\ElasticAudit\Support\MetricsExclusions;
+use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
 
 class ElasticAuditServiceProvider extends ServiceProvider
 {
@@ -327,6 +327,6 @@ class ElasticAuditServiceProvider extends ServiceProvider
      */
     private function composeDashboardPrefix(array $dashboard, string $defaultPath): string
     {
-        return MetricsExclusions::dashboardPrefix($dashboard, $defaultPath);
+        return DashboardPrefix::resolve($dashboard, $defaultPath);
     }
 }

@@ -38,20 +38,6 @@ final class MetricsExclusions
     ];
 
     /**
-     * Build a dashboard route prefix from an optional shared group segment and
-     * the dashboard's own subpath, tolerating empty/slash-padded values.
-     *
-     * @param  array<string, mixed>  $dashboard
-     */
-    public static function dashboardPrefix(array $dashboard, string $defaultPath): string
-    {
-        $prefix = trim((string) ($dashboard['prefix'] ?? ''), '/');
-        $path   = trim((string) ($dashboard['path'] ?? $defaultPath), '/');
-
-        return trim($prefix.'/'.$path, '/');
-    }
-
-    /**
      * Whether a queue job must not produce a transaction or a publish span.
      */
     public function job(string $class): bool
@@ -97,7 +83,7 @@ final class MetricsExclusions
             ['activity_logs.dashboard', 'activity'],
             ['elastic_audit_metrics.dashboard', 'metrics'],
         ] as [$configKey, $defaultPath]) {
-            $prefix = self::dashboardPrefix((array) config($configKey, []), $defaultPath);
+            $prefix = DashboardPrefix::resolve((array) config($configKey, []), $defaultPath);
 
             if ($prefix === '') {
                 continue;

@@ -49,8 +49,8 @@ use Tsitsishvili\ElasticAudit\Services\SqlStatementNormalizer;
 use Tsitsishvili\ElasticAudit\Services\XhprofFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
+use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchRetentionPruner;
-use Tsitsishvili\ElasticAudit\Support\MetricsExclusions;
 
 /**
  * The Elasticsearch driver: the client, the Elasticsearch stores for HTTP and activity logs, index management, and
@@ -336,7 +336,7 @@ class ElasticsearchServiceProvider extends ServiceProvider
         }
 
         Route::group([
-            'prefix'     => MetricsExclusions::dashboardPrefix($dashboard, 'metrics'),
+            'prefix'     => DashboardPrefix::resolve($dashboard, 'metrics'),
             'middleware' => array_merge((array) ($dashboard['middleware'] ?? ['web']), [AuthorizeDashboard::class]),
             'as'         => 'elastic-audit-metrics.',
         ], function (): void {
