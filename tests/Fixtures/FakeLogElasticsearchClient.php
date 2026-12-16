@@ -30,6 +30,15 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
     /** @var list<array<string, mixed>> Captured params from every bulk() call. */
     public array $bulks = [];
 
+    /** @var list<array<string, mixed>> Captured params from every index() call. */
+    public array $indexed = [];
+
+    /** @var list<array<string, mixed>> Captured params from every deleteByQuery() call. */
+    public array $deleteCalls = [];
+
+    /** @var list<array<string, mixed>> Responses returned from deleteByQuery(), in order. */
+    public array $deleteResponses = [];
+
     /** Optional resolver to return different responses per call. */
     public ?Closure $searchResolver = null;
 
@@ -54,7 +63,10 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
         return $this->searchCalls[array_key_last($this->searchCalls)] ?? [];
     }
 
-    public function index(array $params): void {}
+    public function index(array $params): void
+    {
+        $this->indexed[] = $params;
+    }
 
     public function bulk(array $params): void
     {
@@ -63,7 +75,9 @@ class FakeLogElasticsearchClient implements LogElasticsearchClientInterface, Log
 
     public function deleteByQuery(array $params): array
     {
-        return [];
+        $this->deleteCalls[] = $params;
+
+        return array_shift($this->deleteResponses) ?? [];
     }
 
     public function createIndex(array $params): array
