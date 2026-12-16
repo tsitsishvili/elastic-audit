@@ -67,7 +67,8 @@
         "laravel": {
             "providers": [
                 "Tsitsishvili\\ElasticAudit\\ElasticAuditServiceProvider",
-                "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider"
+                "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider",
+                "Tsitsishvili\\ElasticAudit\\Database\\DatabaseServiceProvider"
             ],
             "aliases": {
                 "HttpLog": "Tsitsishvili\\ElasticAudit\\Facades\\HttpLog",

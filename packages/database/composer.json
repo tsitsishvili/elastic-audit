@@ -11,5 +11,12 @@
         "psr-4": {
             "Tsitsishvili\\ElasticAudit\\": "src/"
         }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Tsitsishvili\\ElasticAudit\\Database\\DatabaseServiceProvider"
+            ]
+        }
     }
 }

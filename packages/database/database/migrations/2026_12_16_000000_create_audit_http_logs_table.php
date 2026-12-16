@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function getConnection(): ?string
+    {
+        return config('audit_database.connection');
+    }
+
+    public function up(): void
+    {
+        Schema::create($this->table(), function (Blueprint $table): void {
+            $table->id();
+            $table->string('event_id', 36)->unique();
+            $table->dateTime('occurred_at', precision: 3);
+            $table->string('provider', 64)->nullable();
+            $table->string('event_type', 128)->nullable();
+            $table->string('direction', 16)->nullable();
+            $table->string('request_id', 128)->nullable();
+            $table->string('trace_id', 64)->nullable();
+            $table->string('service_name', 128)->nullable();
+            $table->string('execution_type', 32)->nullable();
+            $table->string('execution_name', 255)->nullable();
+            $table->string('http_method', 16)->nullable();
+            $table->string('http_path', 1024)->nullable();
+            $table->unsignedSmallInteger('http_status_code')->nullable();
+            $table->string('http_status_class', 8)->nullable();
+            $table->unsignedInteger('http_latency_ms')->nullable();
+            $table->boolean('http_timed_out')->nullable();
+            $table->string('entity_type', 128)->nullable();
+            $table->string('entity_id', 255)->nullable();
+            $table->string('external_id', 255)->nullable();
+            $table->boolean('success')->nullable();
+            $table->unsignedSmallInteger('retention_days')->nullable();
+            $table->dateTime('expires_at', precision: 3)->nullable();
+            $table->json('document');
+
+            $table->index('occurred_at');
+            $table->index(['provider', 'occurred_at']);
+            $table->index(['event_type', 'occurred_at']);
+            $table->index(['service_name', 'occurred_at']);
+            $table->index('request_id');
+            $table->index('trace_id');
+            $table->index(['entity_type', 'entity_id']);
+            $table->index('external_id');
+            $table->index('expires_at');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists($this->table());
+    }
+
+    private function table(): string
+    {
+        return (string) config('audit_database.tables.http_logs', 'audit_http_logs');
+    }
+};

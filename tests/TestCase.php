@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests;
 
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
+use Tsitsishvili\ElasticAudit\Database\DatabaseServiceProvider;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
@@ -15,7 +16,7 @@ abstract class TestCase extends OrchestraTestCase
 {
     protected function getPackageProviders($app): array
     {
-        return [ElasticAuditServiceProvider::class, ElasticsearchServiceProvider::class];
+        return [ElasticAuditServiceProvider::class, ElasticsearchServiceProvider::class, DatabaseServiceProvider::class];
     }
 
     protected function getEnvironmentSetUp($app): void
