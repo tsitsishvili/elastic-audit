@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Database;
 
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\ServiceProvider;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 
@@ -42,8 +43,12 @@ class DatabaseServiceProvider extends ServiceProvider
     private function registerStores(): void
     {
         $this->callAfterResolving(AuditStores::class, function (AuditStores $stores): void {
-            // The `database` driver for AuditStores::HTTP and AuditStores::ACTIVITY is registered here once the
-            // database stores exist.
+            $stores->extend(AuditStores::HTTP, 'database', fn (Container $app): DatabaseHttpLogStore => new DatabaseHttpLogStore(
+                $app->make('db')->connection($app->make('config')->get('audit_database.connection')),
+                (string) $app->make('config')->get('audit_database.tables.http_logs', 'audit_http_logs'),
+            ));
+
+            // The activity log store joins AuditStores::ACTIVITY here once it exists.
         });
     }
 }
