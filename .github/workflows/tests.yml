@@ -215,7 +215,7 @@ jobs:
         env:
           ELASTICSEARCH_INTEGRATION: '1'
           ELASTICSEARCH_URL: 'http://127.0.0.1:9200'
-        run: vendor/bin/phpunit tests/Integration/ElasticsearchSmokeTest.php
+        run: vendor/bin/phpunit tests/Integration
 
   dashboard-assets:
     name: Dashboard asset build

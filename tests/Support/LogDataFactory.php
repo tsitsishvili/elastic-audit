@@ -89,12 +89,18 @@ final class LogDataFactory
         ], $overrides));
     }
 
-    private static function source(): AuditSource
-    {
+    /**
+     * The default source, with the fields the filters read overridable. Pass it as the `source` override.
+     */
+    public static function source(
+        string $serviceName = 'orders-api',
+        string $executionType = 'http',
+        string $executionName = 'orders.store',
+    ): AuditSource {
         return new AuditSource(
-            serviceName: 'orders-api',
+            serviceName: $serviceName,
             serviceEnvironment: 'testing',
-            execution: new ExecutionOrigin('http', 'orders.store', 'App\\Http\\Controllers\\OrderController@store'),
+            execution: new ExecutionOrigin($executionType, $executionName, 'App\\Http\\Controllers\\OrderController@store'),
         );
     }
 }
