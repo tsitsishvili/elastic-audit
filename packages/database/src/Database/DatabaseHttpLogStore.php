@@ -11,6 +11,7 @@ use Illuminate\Support\LazyCollection;
 use stdClass;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
+use Tsitsishvili\ElasticAudit\Database\Support\DocumentTable;
 use Tsitsishvili\ElasticAudit\Database\Support\FilterRange;
 use Tsitsishvili\ElasticAudit\Database\Support\OverviewBuckets;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
@@ -45,17 +46,6 @@ final class DatabaseHttpLogStore implements HttpLogStore
         'external_id'       => 255,
     ];
 
-    private const MAX_PER_PAGE = 200;
-
-    /** Rows per upsert statement. */
-    private const WRITE_CHUNK_ROWS = 500;
-
-    /** Encoded documents per upsert statement, kept well under MySQL's default max_allowed_packet. */
-    private const WRITE_CHUNK_BYTES = 4 * 1024 * 1024;
-
-    /** Rows deleted per prune statement, so no single delete holds its locks for long. */
-    private const PRUNE_BATCH = 1000;
-
     /** Providers in the overview, as many as the Elasticsearch store lists. */
     private const OVERVIEW_PROVIDERS = 20;
 
@@ -64,9 +54,6 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     /** A time bucket's totals before any slot is folded into it. */
     private const EMPTY_BUCKET = ['count' => 0, 'status_classes' => [], 'latency_sum' => 0, 'latency_count' => 0];
-
-    /** The same encoding the Elasticsearch client sends documents with. */
-    private const JSON_FLAGS = JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
 
     /** Sortable record fields (the Elasticsearch store's list) and their columns. */
     private const SORT_COLUMNS = [
@@ -98,10 +85,14 @@ final class DatabaseHttpLogStore implements HttpLogStore
         'execution_name' => 'execution_name',
     ];
 
+    private readonly DocumentTable $documents;
+
     public function __construct(
         private readonly ConnectionInterface $connection,
-        private readonly string $table,
-    ) {}
+        string $table,
+    ) {
+        $this->documents = new DocumentTable($connection, $table, self::SORT_COLUMNS);
+    }
 
     public function write(HttpLogData $data): void
     {
@@ -113,15 +104,10 @@ final class DatabaseHttpLogStore implements HttpLogStore
         $rows = [];
 
         foreach ($items as $data) {
-            $row = $this->row($data);
-
-            // One statement can't upsert the same key twice; the last copy wins, as a re-index would.
-            $rows[$row['event_id']] = $row;
+            $rows[] = $this->row($data);
         }
 
-        foreach ($this->chunks(array_values($rows)) as $chunk) {
-            $this->query()->upsert($chunk, ['event_id'], array_values(array_diff(array_keys($chunk[0]), ['event_id'])));
-        }
+        $this->documents->upsert($rows);
     }
 
     public function search(
@@ -131,52 +117,12 @@ final class DatabaseHttpLogStore implements HttpLogStore
         string $sortField = '@timestamp',
         string $sortDir = 'desc',
     ): array {
-        $page    = max(1, $page);
-        $perPage = max(1, min(self::MAX_PER_PAGE, $perPage));
-
-        // An unknown field falls back to newest first, whatever direction came with it.
-        $known     = isset(self::SORT_COLUMNS[$sortField]);
-        $column    = $known ? self::SORT_COLUMNS[$sortField] : 'occurred_at';
-        $direction = $known && in_array($sortDir, ['asc', 'desc'], true) ? $sortDir : 'desc';
-
-        $query = $this->filtered($filters);
-        $total = (clone $query)->count();
-
-        if ($column === 'occurred_at') {
-            $query->orderBy('occurred_at', $direction);
-        } else {
-            // Rows without a value come last in both directions, as Elasticsearch sorts missing values.
-            $query->orderByRaw($query->getGrammar()->wrap($column).' is null')
-                ->orderBy($column, $direction)
-                ->orderByDesc('occurred_at');
-        }
-
-        // The sort carries only ids, and the page's documents are read after it. Sorting rows with their documents
-        // makes MySQL 8 fail with "Out of sort memory" once documents are large, and costs every database more.
-        $ids = $query->orderByDesc('id')
-            ->offset(($page - 1) * $perPage)
-            ->limit($perPage)
-            ->pluck('id')
-            ->all();
-
-        $rows = $ids === [] ? [] : $this->query()->whereIn('id', $ids)->get(['id', 'event_id', 'document'])->keyBy('id')->all();
-        $hits = [];
-
-        // In the sorted order. A row pruned since its id was read is left out.
-        foreach ($ids as $id) {
-            if (isset($rows[$id])) {
-                $hits[] = $this->hit($rows[$id]);
-            }
-        }
-
-        return ['hits' => $hits, 'total' => $total];
+        return $this->documents->page($this->filtered($filters), $page, $perPage, $sortField, $sortDir);
     }
 
     public function find(string $eventId): ?array
     {
-        $row = $this->query()->where('event_id', $eventId)->first(['event_id', 'document']);
-
-        return $row === null ? null : $this->hit($row);
+        return $this->documents->find($eventId);
     }
 
     public function overview(array $filters): HttpLogOverview
@@ -235,33 +181,18 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     public function filterOptions(): array
     {
+        // Capped as the Elasticsearch store caps them.
         return [
-            'providers'   => $this->distinct('provider', 50),
-            'event_types' => $this->distinct('event_type', 100),
-            'services'    => $this->distinct('service_name', 100),
-            'executions'  => $this->distinct('execution_type', 10),
+            'providers'   => $this->documents->distinct('provider', 50),
+            'event_types' => $this->documents->distinct('event_type', 100),
+            'services'    => $this->documents->distinct('service_name', 100),
+            'executions'  => $this->documents->distinct('execution_type', 10),
         ];
     }
 
     public function prune(): int
     {
-        $now   = $this->datetime(CarbonImmutable::now('UTC'));
-        $total = 0;
-
-        do {
-            $ids = $this->query()->where('expires_at', '<', $now)->limit(self::PRUNE_BATCH)->pluck('id')->all();
-
-            if ($ids !== []) {
-                $total += $this->query()->whereIn('id', $ids)->delete();
-            }
-        } while (count($ids) === self::PRUNE_BATCH);
-
-        return $total;
-    }
-
-    private function query(): Builder
-    {
-        return $this->connection->table($this->table);
+        return $this->documents->prune();
     }
 
     /**
@@ -269,7 +200,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
      */
     private function filtered(array $filters): Builder
     {
-        $query = $this->query();
+        $query = $this->documents->query();
 
         foreach (self::TERM_FILTERS as $key => $column) {
             if (isset($filters[$key]) && $filters[$key] !== '') {
@@ -290,11 +221,11 @@ final class DatabaseHttpLogStore implements HttpLogStore
         [$from, $to] = FilterRange::fromFilters($filters);
 
         if ($from !== null) {
-            $query->where('occurred_at', '>=', $this->datetime($from));
+            $query->where('occurred_at', '>=', DocumentTable::datetime($from));
         }
 
         if ($to !== null) {
-            $query->where('occurred_at', '<=', $this->datetime($to));
+            $query->where('occurred_at', '<=', DocumentTable::datetime($to));
         }
 
         return $query;
@@ -467,7 +398,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
         return ColumnWidth::fit([
             'event_id'          => $record['event_id'],
-            'occurred_at'       => $this->datetime($occurredAt),
+            'occurred_at'       => DocumentTable::datetime($occurredAt),
             'provider'          => $record['provider'],
             'event_type'        => $record['event_type'],
             'direction'         => $record['direction'],
@@ -487,73 +418,8 @@ final class DatabaseHttpLogStore implements HttpLogStore
             'external_id'       => $record['external']['id'],
             'success'           => $record['success'],
             'retention_days'    => $retentionDays,
-            'expires_at'        => $retentionDays === null ? null : $this->datetime($occurredAt->addDays((int) $retentionDays)),
-            'document'          => json_encode($record, self::JSON_FLAGS),
+            'expires_at'        => $retentionDays === null ? null : DocumentTable::datetime($occurredAt->addDays((int) $retentionDays)),
+            'document'          => DocumentTable::document($record),
         ], self::COLUMN_WIDTHS);
-    }
-
-    /**
-     * Splits rows into upsert statements of at most WRITE_CHUNK_ROWS rows and WRITE_CHUNK_BYTES of documents. A
-     * document larger than the byte limit goes in a statement of its own.
-     *
-     * @param  list<array<string, mixed>>  $rows
-     * @return iterable<list<array<string, mixed>>>
-     */
-    private function chunks(array $rows): iterable
-    {
-        $chunk = [];
-        $bytes = 0;
-
-        foreach ($rows as $row) {
-            $size = strlen((string) $row['document']);
-
-            if ($chunk !== [] && (count($chunk) >= self::WRITE_CHUNK_ROWS || $bytes + $size > self::WRITE_CHUNK_BYTES)) {
-                yield $chunk;
-
-                $chunk = [];
-                $bytes = 0;
-            }
-
-            $chunk[] = $row;
-            $bytes += $size;
-        }
-
-        if ($chunk !== []) {
-            yield $chunk;
-        }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function hit(object $row): array
-    {
-        /** @var array<string, mixed> $document */
-        $document = json_decode((string) $row->document, true, flags: JSON_THROW_ON_ERROR);
-
-        return $document + ['_id' => $row->event_id];
-    }
-
-    /**
-     * Distinct values of a column for the filter dropdowns, in order, capped as the Elasticsearch store caps them.
-     *
-     * @return list<string>
-     */
-    private function distinct(string $column, int $limit): array
-    {
-        return $this->query()
-            ->whereNotNull($column)
-            ->distinct()
-            ->orderBy($column)
-            ->limit($limit)
-            ->pluck($column)
-            ->map(static fn (mixed $value): string => (string) $value)
-            ->values()
-            ->all();
-    }
-
-    private function datetime(CarbonImmutable $time): string
-    {
-        return $time->utc()->format('Y-m-d H:i:s.v');
     }
 }

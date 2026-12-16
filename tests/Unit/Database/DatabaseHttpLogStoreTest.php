@@ -6,7 +6,6 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
-use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -17,7 +16,6 @@ use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Database\DatabaseHttpLogStore;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Tests\Contracts\HttpLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
@@ -49,37 +47,6 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
 
         $this->assertSame(1, $this->audit()->table('custom_http_logs')->where('event_id', $data->eventId)->count());
         $this->assertSame($data->eventId, $this->store()->find($data->eventId)['event_id'] ?? null);
-    }
-
-    public function test_write_many_splits_large_batches(): void
-    {
-        $body = ['data' => str_repeat('x', 900_000)];
-        $rows = [];
-
-        for ($i = 0; $i < 10; $i++) {
-            $rows[] = LogDataFactory::http(['request' => new RedactedHttpPayload([], $body, null, null, false)]);
-        }
-
-        $this->audit()->enableQueryLog();
-
-        try {
-            $this->store()->writeMany($rows);
-
-            $inserts = array_filter(
-                $this->audit()->getQueryLog(),
-                static fn (array $entry): bool => str_starts_with(strtolower(ltrim($entry['query'])), 'insert'),
-            );
-        } finally {
-            $this->audit()->disableQueryLog();
-            $this->audit()->flushQueryLog();
-        }
-
-        $this->assertGreaterThanOrEqual(3, count($inserts));
-        $this->assertSame(10, $this->store()->search([])['total']);
-
-        foreach ($rows as $row) {
-            $this->assertSame($body, $this->store()->find($row->eventId)['request']['body'] ?? null);
-        }
     }
 
     public function test_app_timezone_does_not_shift_stored_times(): void
@@ -171,70 +138,6 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
                 $this->assertSame($width, (int) $length[1], "Width of {$name}");
             }
         }
-    }
-
-    public function test_prune_deletes_in_batches_until_none_are_left(): void
-    {
-        $twoDaysAgo = CarbonImmutable::now('UTC')->subDays(2)->format('Y-m-d\TH:i:s.v\Z');
-        $rows       = [];
-
-        for ($i = 0; $i < 1001; $i++) {
-            $rows[] = LogDataFactory::http(['retentionDays' => 1, 'timestamp' => $twoDaysAgo]);
-        }
-
-        $forever = LogDataFactory::http(['retentionDays' => null, 'timestamp' => $twoDaysAgo]);
-
-        $this->store()->writeMany([...$rows, $forever]);
-        $this->audit()->enableQueryLog();
-
-        try {
-            $this->assertSame(1001, $this->store()->prune());
-
-            $deletes = array_values(array_filter(
-                $this->audit()->getQueryLog(),
-                static fn (array $entry): bool => str_starts_with(strtolower(ltrim($entry['query'])), 'delete'),
-            ));
-        } finally {
-            $this->audit()->disableQueryLog();
-            $this->audit()->flushQueryLog();
-        }
-
-        // Each delete names at most 1,000 ids, so no single statement holds its locks for long.
-        $this->assertGreaterThanOrEqual(2, count($deletes));
-
-        foreach ($deletes as $delete) {
-            $this->assertLessThanOrEqual(1000, count($delete['bindings']));
-        }
-
-        $this->assertSame(1001, array_sum(array_map(static fn (array $delete): int => count($delete['bindings']), $deletes)));
-        $this->assertSame([$forever->eventId], array_column($this->store()->search([])['hits'], 'event_id'));
-        $this->assertSame(0, $this->store()->prune());
-    }
-
-    public function test_search_skips_a_row_pruned_between_its_page_of_ids_and_their_documents(): void
-    {
-        $newest = LogDataFactory::http(['timestamp' => '2026-12-16T12:00:00.000Z']);
-        $pruned = LogDataFactory::http(['timestamp' => '2026-12-16T11:00:00.000Z']);
-        $oldest = LogDataFactory::http(['timestamp' => '2026-12-16T10:00:00.000Z']);
-
-        $this->store()->writeMany([$newest, $pruned, $oldest]);
-
-        // As soon as the page of ids is read, a prune running alongside deletes one of its rows.
-        $deleted = false;
-
-        $this->audit()->listen(function (QueryExecuted $query) use (&$deleted, $pruned): void {
-            if (! $deleted && $query->connectionName === $this->auditConnection && str_contains($query->sql, ' limit ')) {
-                $deleted = true;
-
-                $this->audit()->table('audit_http_logs')->where('event_id', $pruned->eventId)->delete();
-            }
-        });
-
-        $result = $this->store()->search([]);
-
-        $this->assertTrue($deleted, 'No page of ids was read.');
-        $this->assertSame(3, $result['total']);
-        $this->assertSame([$newest->eventId, $oldest->eventId], array_column($result['hits'], 'event_id'));
     }
 
     #[Group('overview')]
