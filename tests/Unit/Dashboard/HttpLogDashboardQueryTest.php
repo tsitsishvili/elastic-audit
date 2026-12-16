@@ -53,6 +53,18 @@ class HttpLogDashboardQueryTest extends TestCase
         );
     }
 
+    public function test_search_sorts_an_unknown_field_newest_first_whatever_the_direction(): void
+    {
+        $client = new FakeLogElasticsearchClient;
+
+        $this->dashboardQuery($client)->search([], sortField: 'request.body', sortDir: 'asc');
+
+        $this->assertSame(
+            [['@timestamp' => ['order' => 'desc', 'unmapped_type' => 'date']]],
+            $client->lastSearch()['body']['sort'],
+        );
+    }
+
     public function test_search_translates_filters_into_term_clauses(): void
     {
         $client = new FakeLogElasticsearchClient;
