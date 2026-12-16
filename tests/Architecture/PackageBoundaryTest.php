@@ -55,33 +55,72 @@ class PackageBoundaryTest extends TestCase
         }
     }
 
-    public function test_the_scanner_finds_every_kind_of_class_reference(): void
+    public function test_the_scanner_finds_imports_of_watched_classes(): void
     {
-        $watched = [
-            'Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client'  => true,
-            'Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Sibling' => true,
-        ];
+        $watched = ['Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client' => true];
 
         $cases = [
-            'use import'                => 'use Tsitsishvili\ElasticAudit\Services\Elasticsearch\Client;',
-            'grouped use import'        => 'use Tsitsishvili\ElasticAudit\Services\Elasticsearch\{Client, Other};',
-            'aliased import'            => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client as C;\nclass A { function f() { return new C(); } }",
-            'new by fqn'                => 'class A { function f() { return new \Tsitsishvili\ElasticAudit\Services\Elasticsearch\Client(); } }',
-            'static call'               => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { function f() { return Client::make(); } }",
-            'type hint'                 => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { function f(?Client \$c): void {} }",
-            'instanceof'                => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { function f(\$x) { return \$x instanceof Client; } }",
-            'catch'                     => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { function f() { try {} catch (Client \$e) {} } }",
-            'class constant'            => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { function f() { return Client::class; } }",
-            'docblock param'            => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { /** @param array<string, Client> \$c */ function f(array \$c) {} }",
-            'docblock return'           => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { /** @return Client|null */ function f() {} }",
-            'docblock var'              => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { /** @var list<Client> */ private array \$c = []; }",
-            'docblock fqn'              => 'class A { /** @return \\Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client */ function f() {} }',
-            'same namespace, no import' => "namespace Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch;\nclass A { function f(Sibling \$s) {} }",
-            'trait use'                 => "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client;\nclass A { use Client; }",
+            'use import'         => 'use Tsitsishvili\ElasticAudit\Services\Elasticsearch\Client;',
+            'aliased import'     => 'use Tsitsishvili\ElasticAudit\Services\Elasticsearch\Client as C;',
+            'grouped use import' => 'use Tsitsishvili\ElasticAudit\Services\Elasticsearch\{Client, Other};',
         ];
 
         foreach ($cases as $label => $code) {
             $this->assertNotSame([], $this->scan("<?php\n{$code}", $watched), "Should catch: {$label}");
+        }
+    }
+
+    /**
+     * Each case refers to the watched class only in the body, through a same-namespace short name, a fully
+     * qualified name or an alias of a namespace that is not itself watched, so no import line can satisfy it.
+     */
+    public function test_the_scanner_finds_each_kind_of_reference_in_the_body(): void
+    {
+        $watched = ['Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Sibling' => true];
+        $ns      = "namespace Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch;\n";
+        $fqn     = '\\Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Sibling';
+        $alias   = "use Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch as Es;\n";
+
+        $cases = [
+            'new by fqn'                                => "class A { function f() { return new {$fqn}(); } }",
+            'static call by fqn'                        => "class A { function f() { return {$fqn}::make(); } }",
+            'new through a namespace alias'             => $alias.'class A { function f() { return new Es\Sibling(); } }',
+            'static call through an alias'              => $alias.'class A { function f() { return Es\Sibling::make(); } }',
+            'static call'                               => $ns.'class A { function f() { return Sibling::make(); } }',
+            'class constant'                            => $ns.'class A { function f() { return Sibling::class; } }',
+            'new'                                       => $ns.'class A { function f() { return new Sibling(); } }',
+            'parameter type'                            => $ns.'class A { function f(Sibling $s) {} }',
+            'nullable parameter type'                   => $ns.'class A { function f(?Sibling $s) {} }',
+            'variadic parameter type'                   => $ns.'class A { function f(Sibling ...$s) {} }',
+            'property type'                             => $ns.'class A { private Sibling $s; }',
+            'return type'                               => $ns.'class A { function f(): Sibling {} }',
+            'nullable return type'                      => $ns.'class A { function f(): ?Sibling {} }',
+            'instanceof'                                => $ns.'class A { function f($x) { return $x instanceof Sibling; } }',
+            'catch'                                     => $ns.'class A { function f() { try {} catch (Sibling $e) {} } }',
+            'extends'                                   => $ns.'class A extends Sibling {}',
+            'implements'                                => $ns.'class A implements Sibling {}',
+            'trait use'                                 => $ns.'class A { use Sibling; }',
+            'docblock param'                            => $ns.'class A { /** @param array<string, Sibling> $c */ function f(array $c) {} }',
+            'docblock return'                           => $ns.'class A { /** @return Sibling|null */ function f() {} }',
+            'docblock var'                              => $ns.'class A { /** @var list<Sibling> */ private array $c = []; }',
+            'docblock fqn'                              => "class A { /** @return {$fqn} */ function f() {} }",
+            'docblock through an alias'                 => $alias.'class A { /** @return Es\Sibling */ function f() {} }',
+            'first member of a parameter union'         => $ns.'class A { function f(Sibling|int $s) {} }',
+            'first member of a parameter intersection'  => $ns.'class A { function f(Sibling&Countable $s) {} }',
+            'first member of a property union'          => $ns.'class A { private Sibling|null $s; }',
+            'first member of a readonly property union' => $ns.'class A { public readonly Sibling|int $s; }',
+            'first member of a static property union'   => $ns.'class A { public static Sibling|int $s; }',
+            'first member of a promoted property union' => $ns.'class A { function __construct(private Sibling|int $s) {} }',
+            'first member of a promoted readonly union' => $ns.'class A { function __construct(public readonly Sibling|int $s) {} }',
+            'catch without a variable'                  => $ns.'class A { function f() { try {} catch (Sibling) {} } }',
+            'later member of a union'                   => $ns.'class A { function f(int|Sibling $s) {} }',
+            'first member of a return union'            => $ns.'class A { function f(): Sibling|int {} }',
+            'first member of a catch union'             => $ns.'class A { function f() { try {} catch (Sibling|RuntimeException $e) {} } }',
+            'last member of a catch union'              => $ns.'class A { function f() { try {} catch (RuntimeException|Sibling $e) {} } }',
+        ];
+
+        foreach ($cases as $label => $code) {
+            $this->assertSame(array_keys($watched), $this->scan("<?php\n{$code}", $watched), "Should catch: {$label}");
         }
     }
 
@@ -90,11 +129,14 @@ class PackageBoundaryTest extends TestCase
         $watched = ['Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client' => true];
 
         $cases = [
-            'string'                  => "use Tsitsishvili\\ElasticAudit\\Support\\Other;\nclass A { function f(Other \$o) { return 'Client'; } }",
-            'plain comment'           => "class A { // the Client does this\n function f() {} }",
-            'docblock description'    => "use Tsitsishvili\\ElasticAudit\\Support\\Other;\nclass A { /**\n * Wraps the Client.\n * @param Other \$o The Client to use\n */ function f(Other \$o) {} }",
-            'method of the same name' => 'class A { function f($x) { return $x->Client(); } function Client() {} }',
-            'other namespace'         => "namespace Other;\nuse Vendor\\Client;\nclass A { function f(Client \$c) {} }",
+            'string'                   => "use Tsitsishvili\\ElasticAudit\\Support\\Other;\nclass A { function f(Other \$o) { return 'Client'; } }",
+            'plain comment'            => "class A { // the Client does this\n function f() {} }",
+            'docblock description'     => "use Tsitsishvili\\ElasticAudit\\Support\\Other;\nclass A { /**\n * Wraps the Client.\n * @param Other \$o The Client to use\n */ function f(Other \$o) {} }",
+            'method of the same name'  => 'class A { function f($x) { return $x->Client(); } function Client() {} }',
+            'other namespace'          => "namespace Other;\nuse Vendor\\Client;\nclass A { function f(Client \$c) {} }",
+            'bitwise or of constants'  => "namespace Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch;\nclass A { const X = Client | Other; function f() { return Client | Other; } }",
+            'bitwise and of constants' => "namespace Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch;\nclass A { function f() { return Client & Other; } }",
+            'bitwise or of variables'  => 'class A { function f($a, $b) { return $a | $b; } }',
         ];
 
         foreach ($cases as $label => $code) {
@@ -310,13 +352,32 @@ class PackageBoundaryTest extends TestCase
         }
 
         // After one of these keywords the name is always a class.
-        if ($previous !== null && in_array($previous->id, [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE, T_CATCH], true)) {
+        if ($previous !== null && in_array($previous->id, [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE], true)) {
+            return true;
+        }
+
+        // `catch (Foo)` without a variable, and the first name of `catch (Foo|Bar)`.
+        if ($previous !== null && $previous->text === '(' && ($tokens[$i - 2]->id ?? null) === T_CATCH) {
             return true;
         }
 
         // Before ::, a parameter, a property or a variadic the name is a class or a type.
         if ($next !== null && in_array($next->id, [T_DOUBLE_COLON, T_VARIABLE, T_ELLIPSIS], true)) {
             return true;
+        }
+
+        // The first member of a union or intersection: `Foo|Bar $x`, `private Foo&Bar $x`, `catch (Foo|Bar $e)`.
+        // Walk to the end of the list; a type is followed by a variable or a variadic, an operand is not.
+        if ($next !== null && in_array($next->text, ['|', '&'], true)) {
+            $j = $i + 1;
+
+            while (isset($tokens[$j]) && (in_array($tokens[$j]->text, ['|', '&', '?'], true) || in_array($tokens[$j]->id, [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true))) {
+                $j++;
+            }
+
+            if (isset($tokens[$j]) && in_array($tokens[$j]->id, [T_VARIABLE, T_ELLIPSIS], true)) {
+                return true;
+            }
         }
 
         // The rest of a type list: `A|B $x`, `implements A, B`, and a return type `): ?Foo`.
