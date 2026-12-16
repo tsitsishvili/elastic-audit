@@ -11,9 +11,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Throwable;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
-use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\LogJobOptions;
 
@@ -40,9 +40,9 @@ class LogHttpRequestBatchJob implements ShouldBeEncrypted, ShouldQueue
         $this->timeout = LogJobOptions::batchTimeout('http_logs.job');
     }
 
-    public function handle(HttpLogIndexer $indexer): void
+    public function handle(HttpLogStore $store): void
     {
-        $indexer->bulk($this->items);
+        $store->writeMany($this->items);
     }
 
     public function failed(Throwable $e): void

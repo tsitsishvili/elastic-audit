@@ -7,6 +7,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
@@ -14,7 +15,6 @@ use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
-use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
@@ -31,12 +31,12 @@ class LogHttpRequestJobTest extends TestCase
         $this->job = new LogHttpRequestJob($this->makeLogData());
     }
 
-    public function test_handle_delegates_to_indexer(): void
+    public function test_handle_delegates_to_store(): void
     {
-        $indexer = $this->createMock(HttpLogIndexer::class);
-        $indexer->expects($this->once())->method('index');
+        $store = $this->createMock(HttpLogStore::class);
+        $store->expects($this->once())->method('write');
 
-        $this->job->handle($indexer);
+        $this->job->handle($store);
     }
 
     public function test_job_uses_queue_from_config(): void

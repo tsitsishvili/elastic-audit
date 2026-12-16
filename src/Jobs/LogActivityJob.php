@@ -11,9 +11,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Throwable;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
 use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
-use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\LogJobOptions;
 
@@ -37,9 +37,9 @@ class LogActivityJob implements ShouldBeEncrypted, ShouldQueueAfterCommit
         $this->timeout = LogJobOptions::timeout('activity_logs.job', 30);
     }
 
-    public function handle(ActivityLogIndexer $indexer): void
+    public function handle(ActivityLogStore $store): void
     {
-        $indexer->index($this->data);
+        $store->write($this->data);
     }
 
     public function failed(Throwable $e): void

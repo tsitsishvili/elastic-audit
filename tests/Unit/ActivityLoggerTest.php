@@ -7,12 +7,12 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ExecutionOrigin;
 use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
-use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class ActivityLoggerTest extends TestCase
@@ -196,11 +196,11 @@ class ActivityLoggerTest extends TestCase
         ]);
 
         $indexed = false;
-        $indexer = $this->createMock(ActivityLogIndexer::class);
-        $indexer->expects($this->once())->method('index')->willReturnCallback(function () use (&$indexed): void {
+        $store   = $this->createMock(ActivityLogStore::class);
+        $store->expects($this->once())->method('write')->willReturnCallback(function () use (&$indexed): void {
             $indexed = true;
         });
-        $this->app->instance(ActivityLogIndexer::class, $indexer);
+        $this->app->instance(ActivityLogStore::class, $store);
 
         $connection = DB::connection('activity_logs_test');
         $connection->beginTransaction();
@@ -227,9 +227,9 @@ class ActivityLoggerTest extends TestCase
             ],
         ]);
 
-        $indexer = $this->createMock(ActivityLogIndexer::class);
-        $indexer->expects($this->never())->method('index');
-        $this->app->instance(ActivityLogIndexer::class, $indexer);
+        $store = $this->createMock(ActivityLogStore::class);
+        $store->expects($this->never())->method('write');
+        $this->app->instance(ActivityLogStore::class, $store);
 
         $connection = DB::connection('activity_logs_test');
         $connection->beginTransaction();

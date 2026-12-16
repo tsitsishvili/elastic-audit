@@ -7,24 +7,24 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Support\Facades\Event;
 use RuntimeException;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
 use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
-use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class LogActivityJobTest extends TestCase
 {
-    public function test_handle_calls_indexer_with_data(): void
+    public function test_handle_calls_store_with_data(): void
     {
-        $data    = $this->makeData();
-        $indexer = $this->createMock(ActivityLogIndexer::class);
+        $data  = $this->makeData();
+        $store = $this->createMock(ActivityLogStore::class);
 
-        $indexer->expects($this->once())->method('index')->with($data);
+        $store->expects($this->once())->method('write')->with($data);
 
-        (new LogActivityJob($data))->handle($indexer);
+        (new LogActivityJob($data))->handle($store);
     }
 
     public function test_job_uses_configured_queue(): void
