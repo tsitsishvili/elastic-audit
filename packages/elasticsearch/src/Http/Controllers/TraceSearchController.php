@@ -6,8 +6,6 @@ namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
-use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceLookup;
 
@@ -19,12 +17,8 @@ final class TraceSearchController
         DashboardAccess::ACTIVITY => ['show' => 'activity-logs.logs.show', 'index' => 'activity-logs.logs.index'],
     ];
 
-    public function __invoke(
-        Request $request,
-        HttpLogStore $http,
-        ActivityLogStore $activity,
-        DashboardAccess $access,
-    ): Response {
+    public function __invoke(Request $request, TraceLookup $lookup, DashboardAccess $access): Response
+    {
         $raw = $request->query('id');
         $id  = is_string($raw) ? trim($raw) : '';
 
@@ -42,7 +36,8 @@ final class TraceSearchController
             static fn (string $source): bool => $access->allows($request, $source),
         ));
 
-        ['matches' => $found, 'failed' => $failed] = (new TraceLookup($http, $activity))->matches($id, $allowed);
+        // The lookup resolves each store as it searches it, so a driver no installed package provides fails that source only.
+        ['matches' => $found, 'failed' => $failed] = $lookup->matches($id, $allowed);
 
         if (($traceId = TraceLookup::firstTraceId($found)) !== null) {
             return redirect()->route('elastic-audit-metrics.traces.show', $traceId);

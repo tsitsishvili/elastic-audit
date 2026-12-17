@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Dashboard;
 
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
@@ -17,8 +18,7 @@ final class TraceLookup
     private const TRACE_ID = '/^[0-9a-f]{32}$/i';
 
     public function __construct(
-        private readonly HttpLogStore $http,
-        private readonly ActivityLogStore $activity,
+        private readonly Container $container,
     ) {}
 
     /** The lower-case trace ID of a traceparent or a 32-hex value, otherwise null. */
@@ -40,13 +40,15 @@ final class TraceLookup
         $found  = [];
         $failed = [];
 
-        foreach ([DashboardAccess::HTTP => $this->http, DashboardAccess::ACTIVITY => $this->activity] as $source => $query) {
+        foreach ([DashboardAccess::HTTP => HttpLogStore::class, DashboardAccess::ACTIVITY => ActivityLogStore::class] as $source => $contract) {
             if (! in_array($source, $sources, true)) {
                 continue;
             }
 
             try {
-                $docs = $query->search(['request_id' => $id], 1, $perSource)['hits'];
+                // Resolved here, so a driver that no installed package provides fails this source only.
+                $query = $this->container->make($contract);
+                $docs  = $query->search(['request_id' => $id], 1, $perSource)['hits'];
 
                 if (($event = $query->find($id)) !== null && ! in_array($event['event_id'] ?? null, array_column($docs, 'event_id'), true)) {
                     $docs[] = $event;

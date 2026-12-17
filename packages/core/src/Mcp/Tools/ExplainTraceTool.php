@@ -124,14 +124,15 @@ final class ExplainTraceTool extends AuditTool
         }
 
         foreach ($audit as $source) {
-            $filters = ['trace_id' => $traceId];
-            $query   = $source === DashboardAccess::ACTIVITY ? app(ActivityLogStore::class) : app(HttpLogStore::class);
+            $filters  = ['trace_id' => $traceId];
+            $contract = $source === DashboardAccess::ACTIVITY ? ActivityLogStore::class : HttpLogStore::class;
 
             if ($source === DashboardAccess::ACTIVITY) {
                 $filters['exclude_action_prefix'] = self::EXCLUDED_ACTION_PREFIX;
             }
 
-            if (($result = $attempt($source, fn () => $query->search($filters, 1, self::AUDIT_ROWS_PER_SOURCE, '@timestamp', 'asc'))) === null) {
+            // The store is resolved inside the attempt, so a driver that no installed package provides fails this source only.
+            if (($result = $attempt($source, fn () => app($contract)->search($filters, 1, self::AUDIT_ROWS_PER_SOURCE, '@timestamp', 'asc'))) === null) {
                 continue;
             }
 

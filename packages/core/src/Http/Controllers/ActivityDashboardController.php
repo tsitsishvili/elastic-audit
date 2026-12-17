@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -39,7 +40,7 @@ class ActivityDashboardController
     private const PER_PAGE_OPTIONS = [25, 50, 100];
 
     public function __construct(
-        private readonly ActivityLogStore $store,
+        private readonly Container $container,
     ) {}
 
     public function overview(Request $request): View
@@ -65,7 +66,7 @@ class ActivityDashboardController
         $overview = ActivityLogOverview::empty();
 
         try {
-            $overview = $this->store->overview($filters);
+            $overview = $this->store()->overview($filters);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -109,10 +110,11 @@ class ActivityDashboardController
         ];
 
         try {
-            $result  = $this->store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
+            $store   = $this->store();
+            $result  = $store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $this->store->filterOptions();
+            $options = $store->filterOptions();
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -137,7 +139,7 @@ class ActivityDashboardController
         $timezone = (string) (config('app.timezone') ?: 'UTC');
 
         try {
-            $log = $this->store->find($eventId);
+            $log = $this->store()->find($eventId);
         } catch (Throwable $e) {
             return view('elastic-audit::activity.show', [
                 'log'      => null,
@@ -153,6 +155,15 @@ class ActivityDashboardController
             'timezone' => $timezone,
             'error'    => null,
         ]);
+    }
+
+    /**
+     * Resolved inside each read's error handling: a driver that no installed package provides
+     * then shows the generic store error instead of failing the whole page.
+     */
+    private function store(): ActivityLogStore
+    {
+        return $this->container->make(ActivityLogStore::class);
     }
 
     /**

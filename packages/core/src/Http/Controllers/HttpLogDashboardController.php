@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -44,7 +45,7 @@ class HttpLogDashboardController
     private const PER_PAGE_OPTIONS = [25, 50, 100];
 
     public function __construct(
-        private readonly HttpLogStore $store,
+        private readonly Container $container,
     ) {}
 
     /**
@@ -75,7 +76,7 @@ class HttpLogDashboardController
         $overview = HttpLogOverview::empty();
 
         try {
-            $overview = $this->store->overview($filters);
+            $overview = $this->store()->overview($filters);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -123,10 +124,11 @@ class HttpLogDashboardController
         try {
             // Pass the timezone to the query only (so zone-less from/to are read in app
             // time); keep it out of $filters, which drives the view's chips and links.
-            $result  = $this->store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
+            $store   = $this->store();
+            $result  = $store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $this->store->filterOptions();
+            $options = $store->filterOptions();
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -154,7 +156,7 @@ class HttpLogDashboardController
         $timezone = (string) (config('app.timezone') ?: 'UTC');
 
         try {
-            $log = $this->store->find($eventId);
+            $log = $this->store()->find($eventId);
         } catch (Throwable $e) {
             return view('elastic-audit::dashboard.logs.show', [
                 'log'      => null,
@@ -170,6 +172,15 @@ class HttpLogDashboardController
             'timezone' => $timezone,
             'error'    => null,
         ]);
+    }
+
+    /**
+     * Resolved inside each read's error handling: a driver that no installed package provides
+     * then shows the generic store error instead of failing the whole page.
+     */
+    private function store(): HttpLogStore
+    {
+        return $this->container->make(HttpLogStore::class);
     }
 
     /**
