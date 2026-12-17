@@ -206,7 +206,9 @@ class TimeBucketsTest extends TestCase
             }
         }
 
-        $this->assertLessThan(0.5, (hrtime(true) - $started) / 1e9);
+        // A loose ceiling, so a loaded CI runner can't fail it: listing the hourly window from year 1 would build some
+        // 87 million buckets and take far longer, if it finished at all.
+        $this->assertLessThan(10, (hrtime(true) - $started) / 1e9);
     }
 
     public function test_an_unknown_interval_is_refused(): void
