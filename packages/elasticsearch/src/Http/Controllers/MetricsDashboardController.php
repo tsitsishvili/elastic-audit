@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Throwable;
-use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
-use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\MetricsDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceTimeline;
 
@@ -28,7 +29,7 @@ final class MetricsDashboardController
 
     private const PER_PAGE_OPTIONS = [25, 50, 100];
 
-    /** Both queries clamp page size to 200; a trace with more rows from one source is truncated with a notice. */
+    /** Every store clamps page size to 200; a trace with more rows from one source is truncated with a notice. */
     private const AUDIT_ROWS_PER_SOURCE = 200;
 
     /** How the function list can be ranked, mirroring what each column means. */
@@ -139,13 +140,8 @@ final class MetricsDashboardController
         ]);
     }
 
-    public function trace(
-        Request $request,
-        string $traceId,
-        HttpLogDashboardQuery $http,
-        ActivityDashboardQuery $activity,
-        DashboardAccess $access,
-    ): View {
+    public function trace(Request $request, string $traceId, Container $container, DashboardAccess $access): View
+    {
         abort_unless(preg_match('/^[a-f0-9]{32}$/', $traceId) === 1, 404);
 
         $sourceErrors = [];
@@ -164,7 +160,8 @@ final class MetricsDashboardController
             $sourceErrors[DashboardAccess::METRICS] = $this->queryError($exception, ['source' => DashboardAccess::METRICS, 'trace_id' => $traceId]);
         }
 
-        foreach ([DashboardAccess::HTTP => $http, DashboardAccess::ACTIVITY => $activity] as $source => $query) {
+        // HTTP and activity rows come from each subsystem's configured store, which may be the database.
+        foreach ([DashboardAccess::HTTP => HttpLogStore::class, DashboardAccess::ACTIVITY => ActivityLogStore::class] as $source => $store) {
             if (! $access->enabled($source)) {
                 continue;
             }
@@ -177,7 +174,8 @@ final class MetricsDashboardController
             }
 
             try {
-                $result         = $query->search(['trace_id' => $traceId], 1, self::AUDIT_ROWS_PER_SOURCE, '@timestamp', 'asc');
+                // Resolved here, so a driver that no installed package provides is this source's error.
+                $result         = $container->make($store)->search(['trace_id' => $traceId], 1, self::AUDIT_ROWS_PER_SOURCE, '@timestamp', 'asc');
                 $audit[$source] = $result['hits'];
 
                 if ($result['total'] > self::AUDIT_ROWS_PER_SOURCE) {

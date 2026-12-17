@@ -620,12 +620,10 @@ The dashboards and the MCP tools read the same records from either driver. These
 - **Overview windows.** The overview refuses a window of more than 65,536 buckets (Elasticsearch has the same limit
   through `search.max_buckets`), a range whose start is after its end, and an `app.timezone` whose UTC offset is not a
   whole number of quarter hours. The dashboard then shows its generic "Failed to query the audit log store" error.
-- **No trace page rows.** The trace page and ID search belong to the performance dashboard, which needs the
-  Elasticsearch driver. With both drivers installed, the ID search finds rows stored in the database, but the trace page
-  reads HTTP and activity rows from Elasticsearch only, so it shows a trace's spans without its database rows. Find
-  related rows with the `request_id` and `trace_id` filters on the HTTP and activity lists, or with the MCP
-  `explain_trace` tool. Without performance monitoring, a record carries a trace ID only when an incoming `traceparent`
-  header or the log context supplies one.
+- **No trace page.** The trace page and ID search belong to the performance dashboard, which needs the Elasticsearch
+  driver. Find related rows with the `request_id` and `trace_id` filters on the HTTP and activity lists. Without
+  performance monitoring, a record carries a trace ID only when an incoming `traceparent` header or the log context
+  supplies one.
 
 ## Logging Outgoing Requests
 

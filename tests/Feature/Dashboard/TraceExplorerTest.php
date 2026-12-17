@@ -8,7 +8,11 @@ use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 final class TraceExplorerTest extends TestCase
@@ -91,6 +95,43 @@ final class TraceExplorerTest extends TestCase
             ->assertOk()
             ->assertSee('GET orders.store')
             ->assertSee('Failed to query Elasticsearch')
+            ->assertViewHas('sourceErrors', ['activity' => 'Failed to query Elasticsearch. Check the application log for details.']);
+    }
+
+    public function test_http_rows_kept_by_another_store_appear_on_the_trace_page(): void
+    {
+        // A mixed install: HTTP logs in another store (the database, say), activity logs and metrics in Elasticsearch.
+        $http = new InMemoryHttpLogStore;
+        app(AuditStores::class)->extend(AuditStores::HTTP, 'memory', fn () => $http);
+        config()->set('http_logs.driver', 'memory');
+        $http->write(LogDataFactory::http([
+            'eventId'   => 'evt-stored-1',
+            'timestamp' => '2026-01-01T10:00:00.014Z',
+            'traceId'   => $this->traceId,
+            'latencyMs' => 12,
+        ]));
+        $http->write(LogDataFactory::http(['eventId' => 'evt-other-trace', 'traceId' => str_repeat('c', 32), 'provider' => TestProvider::Payment]));
+        $this->resolve(metrics: [$this->root()], http: [], activity: [$this->activityDoc()]);
+
+        $this->get($this->url())
+            ->assertOk()
+            ->assertSeeInOrder(['GET orders.store', 'delivery · delivery_order_create', 'order.created'])
+            ->assertDontSee('payment · ')
+            ->assertViewHas('sourceErrors', []);
+
+        foreach ($this->fake->searchCalls as $call) {
+            $this->assertStringNotContainsString('http_logs', (string) $call['index']);
+        }
+    }
+
+    public function test_a_source_whose_driver_is_missing_is_that_sources_error(): void
+    {
+        config()->set('activity_logs.driver', 'not-installed');
+        $this->resolve(metrics: [$this->root()], http: [$this->httpDoc()], activity: []);
+
+        $this->get($this->url())
+            ->assertOk()
+            ->assertSee('payment · charge')
             ->assertViewHas('sourceErrors', ['activity' => 'Failed to query Elasticsearch. Check the application log for details.']);
     }
 

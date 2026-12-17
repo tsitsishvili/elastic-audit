@@ -45,9 +45,8 @@ and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` con
   publishing them again adds duplicate migration files. **Schedule `http-logs:prune` and `activity-logs:prune` daily on
   the database driver:** a database has no lifecycle policy, so nothing else deletes expired rows.
 - **Metrics, profiles and the trace page need the Elasticsearch package** (`tsitsishvili/elastic-audit` or
-  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use. A database-only install has none of them. The
-  trace page reads HTTP and activity rows from Elasticsearch only, so it never shows rows stored by the database
-  driver; find those with the `request_id` and `trace_id` filters or the MCP `explain_trace` tool.
+  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use. A database-only install has none of them; find
+  related rows there with the `request_id` and `trace_id` filters.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent configuration and single-request verbs stay available.
   Do not use Laravel `pool()` / `batch()` for audited calls: they create separate pending requests without the package

@@ -16,8 +16,7 @@ activity logs are independent subsystems with separate configuration, queues, st
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`), run `php artisan migrate`, and
   schedule `http-logs:prune` and `activity-logs:prune` daily: a database has no lifecycle policy.
 - Metrics, profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit` or
-  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use. The trace page reads HTTP and activity rows from
-  Elasticsearch only, so it never shows rows stored by the database driver.
+  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent setup and single-request verbs remain available. Do not
   use Laravel `pool()` / `batch()` for audited calls because they create separate requests without this middleware.
