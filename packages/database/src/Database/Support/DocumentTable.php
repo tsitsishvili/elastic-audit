@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Database\Support;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
 
@@ -151,15 +152,11 @@ final class DocumentTable
      */
     public function distinct(string $column, int $limit): array
     {
-        return $this->query()
-            ->whereNotNull($column)
-            ->distinct()
-            ->orderBy($column)
-            ->limit($limit)
-            ->pluck($column)
-            ->map(static fn (mixed $value): string => (string) $value)
-            ->values()
-            ->all();
+        $values = $this->connection instanceof Connection && $this->connection->getDriverName() === 'pgsql'
+            ? $this->skipScan($column, $limit)
+            : $this->query()->whereNotNull($column)->distinct()->orderBy($column)->limit($limit)->pluck($column)->all();
+
+        return array_values(array_map(static fn (mixed $value): string => (string) $value, $values));
     }
 
     /**
@@ -180,6 +177,29 @@ final class DocumentTable
         } while (count($ids) === self::PRUNE_BATCH);
 
         return $total;
+    }
+
+    /**
+     * The same values as the plain DISTINCT query, read with a recursive skip scan of the column's index: each step
+     * jumps to the next larger value. PostgreSQL before 18 has no skip scan of its own, so its DISTINCT reads every
+     * index entry; this reads one per distinct value, and the outer LIMIT stops the recursion early.
+     *
+     * @return list<mixed>
+     */
+    private function skipScan(string $column, int $limit): array
+    {
+        $grammar = $this->query()->getGrammar();
+        $value   = $grammar->wrap($column);
+        $table   = $grammar->wrapTable($this->table);
+
+        $sql = 'with recursive skip_scan(value) as ('
+            ."(select {$value} from {$table} where {$value} is not null order by {$value} limit 1)"
+            .' union all'
+            ." select (select {$value} from {$table} where {$value} > skip_scan.value order by {$value} limit 1)"
+            .' from skip_scan where skip_scan.value is not null'
+            .') select value from skip_scan where value is not null limit ?';
+
+        return array_column($this->connection->select($sql, [$limit]), 'value');
     }
 
     /**

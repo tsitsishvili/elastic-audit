@@ -167,6 +167,37 @@ final class DocumentTableTest extends TestCase
         $this->assertSame(['a', 'b'], $this->documents()->distinct('action', 2));
     }
 
+    public function test_distinct_matches_the_plain_distinct_query_and_skip_scans_on_postgresql(): void
+    {
+        $actions = ['', 'Zeta', 'alpha', 'Alpha', 'beta', 'ünïcode', '日本', 'alpha', 'beta', 'beta', '10', '9'];
+        $rows    = [];
+
+        foreach ($actions as $i => $action) {
+            $rows[] = $this->row((string) $i, action: $action);
+        }
+
+        $rows[] = $this->row('null', action: null);
+        $this->documents()->upsert($rows);
+
+        foreach ([3, 100] as $limit) {
+            $plain = $this->audit()->table(self::TABLE)->whereNotNull('action')->distinct()->orderBy('action')->limit($limit)->pluck('action')
+                ->map(static fn (mixed $value): string => (string) $value)->all();
+
+            $this->audit()->flushQueryLog();
+            $this->audit()->enableQueryLog();
+            $values = $this->documents()->distinct('action', $limit);
+            $this->audit()->disableQueryLog();
+
+            // MySQL and MariaDB's default collation folds case, so "alpha" and "Alpha" are one value there.
+            $this->assertSame($plain, $values);
+            $this->assertGreaterThanOrEqual(min($limit, 8), count($values));
+            $this->assertSame(
+                $this->audit()->getDriverName() === 'pgsql',
+                str_starts_with((string) ($this->audit()->getQueryLog()[0]['query'] ?? ''), 'with recursive'),
+            );
+        }
+    }
+
     private function documents(): DocumentTable
     {
         return new DocumentTable($this->audit(), self::TABLE, ['@timestamp' => 'occurred_at', 'action' => 'action']);
