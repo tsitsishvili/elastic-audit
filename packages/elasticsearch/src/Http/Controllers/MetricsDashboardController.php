@@ -29,6 +29,10 @@ final class MetricsDashboardController
 
     private const PER_PAGE_OPTIONS = [25, 50, 100];
 
+    private const ELASTICSEARCH_ERROR = 'Failed to query Elasticsearch. Check the application log for details.';
+
+    private const STORE_ERROR = 'Failed to query the audit log store. Check the application log for details.';
+
     /** Every store clamps page size to 200; a trace with more rows from one source is truncated with a notice. */
     private const AUDIT_ROWS_PER_SOURCE = 200;
 
@@ -182,7 +186,8 @@ final class MetricsDashboardController
                     $truncated[$source] = $result['total'];
                 }
             } catch (Throwable $exception) {
-                $sourceErrors[$source] = $this->queryError($exception, ['source' => $source, 'trace_id' => $traceId]);
+                // The HTTP and activity dashboards' copy: the source may be any store, not Elasticsearch.
+                $sourceErrors[$source] = $this->queryError($exception, ['source' => $source, 'trace_id' => $traceId], self::STORE_ERROR);
             }
         }
 
@@ -273,10 +278,10 @@ final class MetricsDashboardController
     }
 
     /** @param array<string, string> $context */
-    private function queryError(Throwable $exception, array $context = []): string
+    private function queryError(Throwable $exception, array $context = [], string $message = self::ELASTICSEARCH_ERROR): string
     {
         Log::error('Elastic Audit metrics dashboard query failed', $context + ['error' => $exception->getMessage()]);
 
-        return 'Failed to query Elasticsearch. Check the application log for details.';
+        return $message;
     }
 }

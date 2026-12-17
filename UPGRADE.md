@@ -58,8 +58,9 @@ if a deploy script relied on that.
 ### Low impact: dashboard error message
 
 The HTTP and activity dashboards say "Failed to query the audit log store. Check the application log for details."
-instead of "Failed to query Elasticsearch. …" when the store cannot be read. The performance dashboard keeps its
-wording.
+instead of "Failed to query Elasticsearch. …" when the store cannot be read, and so does a trace page when its HTTP or
+activity rows cannot be read. The rest of the performance dashboard keeps its wording, and the notice is labelled
+"Storage error:" instead of "Elasticsearch error:".
 
 ### Optional: store a subsystem in a database
 

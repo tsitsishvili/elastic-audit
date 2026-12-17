@@ -58,8 +58,8 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   there is no Elasticsearch index and exit 0 when their subsystem uses another driver. `elastic-audit:lifecycle-policy`
   does the same when no enabled subsystem stores logs in Elasticsearch and metrics are off.
 - The HTTP and activity dashboards' error reads "Failed to query the audit log store. Check the application log for
-  details." The performance dashboard keeps its Elasticsearch wording. Every dashboard labels the notice "Storage
-  error:" instead of "Elasticsearch error:".
+  details." So does a trace page's notice for its HTTP or activity rows; the rest of the performance dashboard keeps its
+  Elasticsearch wording. Every dashboard labels the notice "Storage error:" instead of "Elasticsearch error:".
 - The MCP tools read through the configured drivers. `explain_trace` includes timed spans only when the Elasticsearch
   driver is installed and metrics are on, and otherwise answers from HTTP and activity rows.
 - The trace page shows HTTP and activity rows from whichever driver stores them.
