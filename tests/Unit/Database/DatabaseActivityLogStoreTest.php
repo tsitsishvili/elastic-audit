@@ -16,6 +16,7 @@ use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Database\DatabaseActivityLogStore;
+use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
 use Tsitsishvili\ElasticAudit\Tests\Contracts\ActivityLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Unit\Database\Concerns\UsesAuditDatabase;
@@ -138,6 +139,43 @@ final class DatabaseActivityLogStoreTest extends ActivityLogStoreContractTest
             [$bang->eventId, $plain->eventId],
             array_column($this->store()->search(['exclude_action_prefix' => 'a\\b'])['hits'], 'event_id'),
         );
+    }
+
+    public function test_nul_bytes_are_left_out_of_the_filter_columns_and_kept_in_the_record(): void
+    {
+        $data = LogDataFactory::activity(['action' => "order.\0shipped", 'actorId' => "u\0-7", 'entityId' => "ord\0er-1"]);
+
+        $this->store()->write($data);
+
+        $found = $this->store()->find($data->eventId);
+
+        $this->assertSame("order.\0shipped", $found['action'] ?? null);
+        $this->assertSame("u\0-7", $found['actor']['id'] ?? null);
+        $this->assertSame("ord\0er-1", $found['entity']['id'] ?? null);
+        $this->assertSame([$data->eventId], array_column($this->store()->search(['action' => "order.\0shipped"])['hits'], 'event_id'));
+        $this->assertSame([$data->eventId], array_column($this->store()->search(['actor_id' => "u\0-7"])['hits'], 'event_id'));
+
+        $row = $this->audit()->table('audit_activity_logs')->where('event_id', $data->eventId)->first();
+
+        $this->assertNotNull($row);
+        $this->assertSame(['order.shipped', 'u-7', 'order-1'], [$row->action, $row->actor_id, $row->entity_id]);
+    }
+
+    public function test_out_of_range_retention_is_clamped_in_its_column_and_kept_in_the_record(): void
+    {
+        $negative = LogDataFactory::activity(['retentionDays' => -3]);
+        $huge     = LogDataFactory::activity(['retentionDays' => 40000]);
+
+        $this->store()->writeMany([$negative, $huge]);
+
+        $this->assertSame(-3, $this->store()->find($negative->eventId)['retention_days'] ?? null);
+        $this->assertSame(40000, $this->store()->find($huge->eventId)['retention_days'] ?? null);
+
+        $rows = $this->audit()->table('audit_activity_logs')->get()->keyBy('event_id');
+
+        $this->assertSame(0, (int) $rows[$negative->eventId]->retention_days);
+        $this->assertSame('2026-12-16 10:00:00.000', $this->utc($rows[$negative->eventId]->expires_at));
+        $this->assertSame(ColumnWidth::SMALL_INTEGER_MAX, (int) $rows[$huge->eventId]->retention_days);
     }
 
     public function test_column_widths_match_the_migration(): void

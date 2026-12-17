@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Database;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -16,8 +17,14 @@ use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Database\DatabaseHttpLogStore;
+use Tsitsishvili\ElasticAudit\Database\Support\ColumnWidth;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
+use Tsitsishvili\ElasticAudit\Facades\HttpLog;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Tests\Contracts\HttpLogStoreContractTest;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Unit\Database\Concerns\UsesAuditDatabase;
 
@@ -114,6 +121,67 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         yield 'two-byte' => ['ü'];
 
         yield 'four-byte' => ['😀'];
+    }
+
+    public function test_nul_bytes_are_left_out_of_the_filter_columns_and_kept_in_the_record(): void
+    {
+        // PostgreSQL text can't hold NUL (PHP's driver ends the value there); the record's JSON escapes it as \u0000.
+        $data = LogDataFactory::http(['entityId' => "ord\0er-1", 'requestId' => "req\0-nul", 'httpPath' => "/a\0b"]);
+
+        $this->store()->write($data);
+
+        $found = $this->store()->find($data->eventId);
+
+        $this->assertSame("ord\0er-1", $found['entity']['id'] ?? null);
+        $this->assertSame("req\0-nul", $found['request_id'] ?? null);
+        $this->assertSame("/a\0b", $found['http']['path'] ?? null);
+        $this->assertSame([$data->eventId], array_column($this->store()->search(['entity_id' => "ord\0er-1"])['hits'], 'event_id'));
+        $this->assertSame([$data->eventId], array_column($this->store()->search(['request_id' => "req\0-nul"])['hits'], 'event_id'));
+
+        $row = $this->audit()->table('audit_http_logs')->where('event_id', $data->eventId)->first();
+
+        $this->assertNotNull($row);
+        $this->assertSame('order-1', $row->entity_id);
+        $this->assertSame('req-nul', $row->request_id);
+        $this->assertSame('/ab', $row->http_path);
+    }
+
+    public function test_out_of_range_numbers_are_clamped_in_their_columns_and_kept_in_the_record(): void
+    {
+        $negative = LogDataFactory::http(['latencyMs' => -5, 'httpStatusCode' => -1, 'retentionDays' => -3]);
+        $huge     = LogDataFactory::http(['latencyMs' => PHP_INT_MAX, 'httpStatusCode' => 70000, 'retentionDays' => 40000]);
+
+        $this->store()->writeMany([$negative, $huge]);
+
+        $this->assertSame(['latency_ms' => -5, 'status_code' => -1, 'retention_days' => -3], $this->numbers($this->store()->find($negative->eventId)));
+        $this->assertSame(['latency_ms' => PHP_INT_MAX, 'status_code' => 70000, 'retention_days' => 40000], $this->numbers($this->store()->find($huge->eventId)));
+
+        $rows = $this->audit()->table('audit_http_logs')->get()->keyBy('event_id');
+
+        $this->assertSame([0, 0, 0], [(int) $rows[$negative->eventId]->http_latency_ms, (int) $rows[$negative->eventId]->http_status_code, (int) $rows[$negative->eventId]->retention_days]);
+        $this->assertSame('2026-12-16 10:00:00.000', $this->utc($rows[$negative->eventId]->expires_at));
+        $this->assertSame(
+            [ColumnWidth::INTEGER_MAX, ColumnWidth::SMALL_INTEGER_MAX, ColumnWidth::SMALL_INTEGER_MAX],
+            [(int) $rows[$huge->eventId]->http_latency_ms, (int) $rows[$huge->eventId]->http_status_code, (int) $rows[$huge->eventId]->retention_days],
+        );
+    }
+
+    public function test_out_of_range_numbers_from_log_incoming_are_written(): void
+    {
+        HttpLog::logIncoming(
+            request: Request::create('/webhooks/delivery', 'POST'),
+            provider: TestProvider::Delivery,
+            eventType: TestEventType::DeliveryStatusCallback,
+            context: HttpLogContext::forEntity(entityType: TestEntityType::Order, entityId: '42'),
+            latencyMs: -20,
+            httpStatusCode: 99999,
+        );
+
+        $row = $this->audit()->table('audit_http_logs')->first();
+
+        $this->assertNotNull($row);
+        $this->assertSame([0, ColumnWidth::SMALL_INTEGER_MAX], [(int) $row->http_latency_ms, (int) $row->http_status_code]);
+        $this->assertSame(['latency_ms' => -20, 'status_code' => 99999], array_slice($this->numbers($this->store()->find($row->event_id)), 0, 2));
     }
 
     public function test_column_widths_match_the_migration(): void
@@ -348,6 +416,19 @@ final class DatabaseHttpLogStoreTest extends HttpLogStoreContractTest
         if ($rows !== []) {
             $this->audit()->table('audit_http_logs')->insert($rows);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $record
+     * @return array{latency_ms: mixed, status_code: mixed, retention_days: mixed}
+     */
+    private function numbers(?array $record): array
+    {
+        return [
+            'latency_ms'     => $record['http']['latency_ms'] ?? null,
+            'status_code'    => $record['http']['status_code'] ?? null,
+            'retention_days' => $record['retention_days'] ?? null,
+        ];
     }
 
     private function audit(): Connection

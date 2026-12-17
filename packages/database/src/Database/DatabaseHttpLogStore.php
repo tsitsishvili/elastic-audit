@@ -386,7 +386,8 @@ final class DatabaseHttpLogStore implements HttpLogStore
 
     /**
      * The table row for a log, with every column taken from the record so the record stays the one source. String
-     * columns hold copies cut to their width; the record in `document` keeps every value whole.
+     * columns hold copies cut to their width and numbers clamped to their column's range; the record in `document`
+     * keeps every value whole.
      *
      * @return array<string, mixed>
      */
@@ -394,7 +395,7 @@ final class DatabaseHttpLogStore implements HttpLogStore
     {
         $record        = HttpLogRecord::fromData($data);
         $occurredAt    = CarbonImmutable::parse((string) $record['@timestamp'], 'UTC')->utc();
-        $retentionDays = $record['retention_days'];
+        $retentionDays = ColumnWidth::clamp($record['retention_days'], ColumnWidth::SMALL_INTEGER_MAX);
 
         return ColumnWidth::fit([
             'event_id'          => $record['event_id'],
@@ -409,16 +410,16 @@ final class DatabaseHttpLogStore implements HttpLogStore
             'execution_name'    => $record['execution']['name'],
             'http_method'       => $record['http']['method'],
             'http_path'         => $record['http']['path'],
-            'http_status_code'  => $record['http']['status_code'],
+            'http_status_code'  => ColumnWidth::clamp($record['http']['status_code'], ColumnWidth::SMALL_INTEGER_MAX),
             'http_status_class' => $record['http']['status_class'],
-            'http_latency_ms'   => $record['http']['latency_ms'],
+            'http_latency_ms'   => ColumnWidth::clamp($record['http']['latency_ms'], ColumnWidth::INTEGER_MAX),
             'http_timed_out'    => $record['http']['timed_out'],
             'entity_type'       => $record['entity']['type'],
             'entity_id'         => $record['entity']['id'],
             'external_id'       => $record['external']['id'],
             'success'           => $record['success'],
             'retention_days'    => $retentionDays,
-            'expires_at'        => $retentionDays === null ? null : DocumentTable::datetime($occurredAt->addDays((int) $retentionDays)),
+            'expires_at'        => $retentionDays === null ? null : DocumentTable::datetime($occurredAt->addDays($retentionDays)),
             'document'          => DocumentTable::document($record),
         ], self::COLUMN_WIDTHS);
     }

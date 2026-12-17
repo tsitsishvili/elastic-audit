@@ -615,6 +615,9 @@ The dashboards and the MCP tools read the same records from either driver. These
   example), the database driver lists the first values alphabetically; Elasticsearch lists the most frequent.
 - **Overview top lists use the cut columns.** Top providers, top actions and actor types group on the column copy, so a
   value longer than its column shows cut, and values that share that cut prefix are counted together.
+- **Column copies drop NUL bytes and clamp numbers.** A filter column holds its value without NUL bytes, and a status
+  code, latency or retention below zero or above what its column holds (32,767; 2,147,483,647 ms for latency) is
+  clamped, so the write never fails. Filters, sorting and the overview use the copies; the record keeps the values.
 - **Overview counts and percentiles.** The number of distinct actions is exact (Elasticsearch's is approximate). The
   overall p95 latency is the nearest-rank value, while Elasticsearch interpolates, so the two can differ slightly. There
   is no p95 per time bucket, so the latency chart draws no p95 line.
