@@ -51,6 +51,27 @@ class HttpLogDashboardStoreTest extends TestCase
             ->assertSee('2026-12-16T10:00:00.000+04:00', false);
     }
 
+    public function test_latency_chart_leaves_out_the_p95_line_when_no_bucket_has_one(): void
+    {
+        $this->useStore($this->storeWithBucketP95(null, null));
+
+        $this->get(route('http-logs.overview', ['range' => '24h'], false))
+            ->assertOk()
+            ->assertSee('Avg · per hour')
+            ->assertDontSee('Avg & p95')
+            ->assertDontSee("label: 'p95'", false);
+    }
+
+    public function test_latency_chart_keeps_the_p95_line_when_a_bucket_has_one(): void
+    {
+        $this->useStore($this->storeWithBucketP95(null, 310.0));
+
+        $this->get(route('http-logs.overview', ['range' => '24h'], false))
+            ->assertOk()
+            ->assertSee('Avg & p95 · per hour')
+            ->assertSee("{ label: 'p95', data: [null,310]", false);
+    }
+
     public function test_overview_shows_the_neutral_error(): void
     {
         $store = $this->createStub(HttpLogStore::class);
@@ -61,6 +82,27 @@ class HttpLogDashboardStoreTest extends TestCase
             ->assertOk()
             ->assertSee('Failed to query the audit log store. Check the application log for details.')
             ->assertDontSee('elastic.internal');
+    }
+
+    private function storeWithBucketP95(?float $first, ?float $second): InMemoryHttpLogStore
+    {
+        $store           = new InMemoryHttpLogStore;
+        $store->overview = new HttpLogOverview(
+            total: 4,
+            statusClasses: ['2xx' => 4],
+            successCount: 4,
+            timeoutCount: 0,
+            directions: ['outgoing' => 4],
+            latencyAvgMs: 150.0,
+            latencyP95Ms: 300.0,
+            providers: [],
+            buckets: [
+                new HttpLogOverviewBucket('2026-12-16T10:00:00.000+00:00', 2, ['2xx' => 2], 140.0, $first),
+                new HttpLogOverviewBucket('2026-12-16T11:00:00.000+00:00', 2, ['2xx' => 2], 160.0, $second),
+            ],
+        );
+
+        return $store;
     }
 
     private function useStore(HttpLogStore $store): void

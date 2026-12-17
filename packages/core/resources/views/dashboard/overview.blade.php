@@ -35,6 +35,8 @@
     $series5xx       = array_map(fn ($b) => (int) ($b->statusClasses['5xx'] ?? 0), $timeBuckets);
     $seriesLatAvg    = array_map(fn ($b) => $b->latencyAvgMs !== null ? (int) round($b->latencyAvgMs) : null, $timeBuckets);
     $seriesLatP95    = array_map(fn ($b) => $b->latencyP95Ms !== null ? (int) round($b->latencyP95Ms) : null, $timeBuckets);
+    // The database driver has no per-bucket p95, so the latency chart then shows the average alone.
+    $hasLatP95       = array_filter($seriesLatP95, fn ($v) => $v !== null) !== [];
     $seriesErrorRate = array_map(function ($b) {
         return $b->count > 0
             ? round((((int) ($b->statusClasses['4xx'] ?? 0)) + ((int) ($b->statusClasses['5xx'] ?? 0))) / $b->count * 100, 1)
@@ -112,7 +114,7 @@
     @php
         $miniCharts = [
             ['id' => 'volumeChart',  'title' => 'Volume',     'sub' => 'Requests by status · per ' . $perLabel],
-            ['id' => 'latencyChart', 'title' => 'Latency',    'sub' => 'Avg & p95 · per ' . $perLabel],
+            ['id' => 'latencyChart', 'title' => 'Latency',    'sub' => ($hasLatP95 ? 'Avg & p95' : 'Avg') . ' · per ' . $perLabel],
             ['id' => 'errorsChart',  'title' => 'Error rate', 'sub' => '4xx + 5xx share · per ' . $perLabel],
         ];
     @endphp
@@ -470,14 +472,16 @@
                     plugins: [crosshair, dragSelect, chartBg],
                 });
 
-                // Latency — avg (filled) + p95 (dashed), in ms.
+                // Latency — avg (filled) + p95 (dashed, left out when no bucket has one), in ms.
                 charts.latencyChart = new Chart(document.getElementById('latencyChart'), {
                     type: 'line',
                     data: {
                         labels,
                         datasets: [
                             { label: 'avg', data: @json($seriesLatAvg), borderColor: '#6366f1', backgroundColor: gradient('#6366f1'), borderWidth: 2, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, fill: true, spanGaps: true, peak: true, peakUnit: ' ms' },
+                            @if ($hasLatP95)
                             { label: 'p95', data: @json($seriesLatP95), borderColor: '#a855f7', borderDash: [4, 4], borderWidth: 1.5, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, fill: false, spanGaps: true },
+                            @endif
                         ],
                     },
                     options: baseOptions({
