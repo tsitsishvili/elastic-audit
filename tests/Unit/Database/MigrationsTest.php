@@ -29,6 +29,40 @@ class MigrationsTest extends TestCase
         ]));
     }
 
+    public function test_migrations_create_the_indexes_the_queries_use(): void
+    {
+        $this->assertSame([
+            'event_id (unique)',
+            'entity_id,occurred_at',
+            'event_type,occurred_at',
+            'execution_name,occurred_at',
+            'execution_type,occurred_at',
+            'expires_at',
+            'external_id',
+            'occurred_at',
+            'provider,occurred_at',
+            'request_id',
+            'service_name,occurred_at',
+            'trace_id',
+        ], $this->indexes('audit_http_logs'));
+
+        $this->assertSame([
+            'event_id (unique)',
+            'action,occurred_at',
+            'actor_id,occurred_at',
+            'actor_type,occurred_at',
+            'entity_id,occurred_at',
+            'entity_type,occurred_at',
+            'execution_name,occurred_at',
+            'execution_type,occurred_at',
+            'expires_at',
+            'occurred_at',
+            'request_id',
+            'service_name,occurred_at',
+            'trace_id',
+        ], $this->indexes('audit_activity_logs'));
+    }
+
     public function test_table_names_come_from_config(): void
     {
         config()->set('audit_database.tables.http_logs', 'custom_http');
@@ -53,5 +87,25 @@ class MigrationsTest extends TestCase
     {
         $this->assertSame('audit_http_logs', config('audit_database.tables.http_logs'));
         $this->assertSame('audit_activity_logs', config('audit_database.tables.activity_logs'));
+    }
+
+    /**
+     * The table's indexes other than the primary key, as their columns in order, unique ones first.
+     *
+     * @return list<string>
+     */
+    private function indexes(string $table): array
+    {
+        $indexes = [];
+
+        foreach (Schema::connection('audit')->getIndexes($table) as $index) {
+            if (! $index['primary']) {
+                $indexes[] = implode(',', $index['columns']).($index['unique'] ? ' (unique)' : '');
+            }
+        }
+
+        usort($indexes, static fn (string $a, string $b): int => [! str_ends_with($a, '(unique)'), $a] <=> [! str_ends_with($b, '(unique)'), $b]);
+
+        return $indexes;
     }
 }

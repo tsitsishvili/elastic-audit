@@ -65,7 +65,12 @@ class DatabaseHealthCheckTest extends TestCase
 
     public function test_it_reports_missing_columns(): void
     {
-        Schema::connection('audit')->table('audit_activity_logs', fn ($table) => $table->dropColumn(['execution_name', 'execution_type']));
+        Schema::connection('audit')->table('audit_activity_logs', function ($table): void {
+            // SQLite refuses to drop a column an index still names.
+            $table->dropIndex(['execution_type', 'occurred_at']);
+            $table->dropIndex(['execution_name', 'occurred_at']);
+            $table->dropColumn(['execution_name', 'execution_type']);
+        });
 
         $this->assertContains(
             ['error', 'Activity logs table [audit_activity_logs] is missing columns: execution_type, execution_name. Publish and run the latest audit-database migrations.'],

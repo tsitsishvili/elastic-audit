@@ -37,13 +37,22 @@ return new class extends Migration
             // Text, not JSON: MySQL's JSON type re-sorts object keys, and a record must read back exactly as written.
             $table->longText('document');
 
+            // Checked with EXPLAIN on MySQL 8.0 and PostgreSQL 16 against the dashboard's and the MCP tools' queries.
+            // A filter that can match many rows pairs with occurred_at, so its page is read in time order from the
+            // index. The actor type, entity type and execution type indexes also serve the filter dropdowns' DISTINCT,
+            // run on every list page; a type filtered together with its id uses the id's index. Success has two values
+            // and no index: its page is read from the occurred_at index, and only its total scans the table.
             $table->index('occurred_at');
             $table->index(['action', 'occurred_at']);
             $table->index(['service_name', 'occurred_at']);
+            $table->index(['execution_type', 'occurred_at']);
+            $table->index(['execution_name', 'occurred_at']);
+            $table->index(['actor_type', 'occurred_at']);
+            $table->index(['actor_id', 'occurred_at']);
+            $table->index(['entity_type', 'occurred_at']);
+            $table->index(['entity_id', 'occurred_at']);
             $table->index('request_id');
             $table->index('trace_id');
-            $table->index(['entity_type', 'entity_id']);
-            $table->index(['actor_type', 'actor_id']);
             $table->index('expires_at');
         });
     }
