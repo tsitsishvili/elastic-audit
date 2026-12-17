@@ -33,16 +33,20 @@ class MigrationsTest extends TestCase
     {
         $this->assertSame([
             'event_id (unique)',
+            'direction,occurred_at',
             'entity_id,occurred_at',
             'event_type,occurred_at',
             'execution_name,occurred_at',
             'execution_type,occurred_at',
             'expires_at',
             'external_id',
+            'http_status_class,occurred_at',
+            'http_timed_out,occurred_at',
             'occurred_at',
             'provider,occurred_at',
             'request_id',
             'service_name,occurred_at',
+            'success,occurred_at',
             'trace_id',
         ], $this->indexes('audit_http_logs'));
 
@@ -59,6 +63,7 @@ class MigrationsTest extends TestCase
             'occurred_at',
             'request_id',
             'service_name,occurred_at',
+            'success,occurred_at',
             'trace_id',
         ], $this->indexes('audit_activity_logs'));
     }

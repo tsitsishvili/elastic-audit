@@ -39,9 +39,9 @@ return new class extends Migration
 
             // Checked with EXPLAIN on MySQL 8.0 and PostgreSQL 16 against the dashboard's and the MCP tools' queries.
             // A filter that can match many rows pairs with occurred_at, so its page is read in time order from the
-            // index. The actor type, entity type and execution type indexes also serve the filter dropdowns' DISTINCT,
-            // run on every list page; a type filtered together with its id uses the id's index. Success has two values
-            // and no index: its page is read from the occurred_at index, and only its total scans the table.
+            // index and its total counts index entries instead of scanning the table. The actor type, entity type and
+            // execution type indexes also serve the filter dropdowns' DISTINCT, run on every list page; a type
+            // filtered together with its id uses the id's index.
             $table->index('occurred_at');
             $table->index(['action', 'occurred_at']);
             $table->index(['service_name', 'occurred_at']);
@@ -51,6 +51,7 @@ return new class extends Migration
             $table->index(['actor_id', 'occurred_at']);
             $table->index(['entity_type', 'occurred_at']);
             $table->index(['entity_id', 'occurred_at']);
+            $table->index(['success', 'occurred_at']);
             $table->index('request_id');
             $table->index('trace_id');
             $table->index('expires_at');
