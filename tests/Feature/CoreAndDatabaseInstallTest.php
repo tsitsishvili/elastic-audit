@@ -63,7 +63,7 @@ final class CoreAndDatabaseInstallTest extends TestCase
         $this->get(route('activity-logs.logs.show', 'act-db-1', false))->assertOk()->assertSee('order.shipped');
 
         foreach ([route('http-logs.overview', [], false), route('http-logs.logs.index', [], false), route('http-logs.logs.show', 'evt-1', false)] as $url) {
-            $this->get($url)->assertOk()->assertSee(self::GENERIC_ERROR);
+            $this->get($url)->assertOk()->assertSee('Storage error:')->assertSee(self::GENERIC_ERROR);
         }
 
         $this->assertUnknownDriverLogged('HTTP logs use the [elasticsearch] storage driver, which no installed package provides.');
@@ -84,7 +84,7 @@ final class CoreAndDatabaseInstallTest extends TestCase
         $this->get(route('http-logs.logs.show', 'http-db-1', false))->assertOk()->assertSee('/shipments');
 
         foreach ([route('activity-logs.overview', [], false), route('activity-logs.logs.index', [], false), route('activity-logs.logs.show', 'evt-1', false)] as $url) {
-            $this->get($url)->assertOk()->assertSee(self::GENERIC_ERROR);
+            $this->get($url)->assertOk()->assertSee('Storage error:')->assertSee(self::GENERIC_ERROR);
         }
 
         $this->assertUnknownDriverLogged('Activity logs use the [elasticsearch] storage driver, which no installed package provides.');

@@ -73,7 +73,7 @@ class DatabaseHealthCheckTest extends TestCase
         });
 
         $this->assertContains(
-            ['error', 'Activity logs table [audit_activity_logs] is missing columns: execution_type, execution_name. Publish and run the latest audit-database migrations.'],
+            ['error', 'Activity logs table [audit_activity_logs] is missing columns: execution_type, execution_name. Run php artisan migrate; to get a newer audit-database migration, re-run php artisan elastic-audit:install.'],
             $this->run_check(),
         );
     }

@@ -597,8 +597,9 @@ only.
 ### Database health
 
 On the database driver, `elastic-audit:health` checks that the connection is reachable and that each table exists with
-the expected columns, and reminds you to schedule the prune command. A missing table is fixed by
-`php artisan migrate`; missing columns by publishing and running the latest migrations.
+the expected columns, and reminds you to schedule the prune command. A missing table or missing columns are fixed by
+`php artisan migrate`; to get a newer audit-database migration, re-run `php artisan elastic-audit:install`, which adds
+only the migrations the application doesn't have yet.
 
 ### Differences from Elasticsearch
 

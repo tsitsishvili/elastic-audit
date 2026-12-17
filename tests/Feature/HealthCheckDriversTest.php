@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
+use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
@@ -31,6 +32,14 @@ class HealthCheckDriversTest extends TestCase
             'activity_logs.enabled'         => true,
             'elastic_audit_metrics.enabled' => false,
         ]);
+    }
+
+    public function test_the_command_description_names_no_storage_driver(): void
+    {
+        $description = (new ElasticAuditHealthCommand)->getDescription();
+
+        $this->assertStringContainsString('each storage driver in use', $description);
+        $this->assertStringNotContainsString('Elasticsearch', $description);
     }
 
     public function test_health_reports_an_unregistered_driver(): void

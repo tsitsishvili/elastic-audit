@@ -24,7 +24,7 @@ class ElasticAuditHealthCommand extends Command
         {--all : Check aliases even for disabled subsystems}
         {--json : Emit one machine-readable JSON result}';
 
-    protected $description = 'Check source identity, Elasticsearch connectivity, mappings, templates, aliases, lifecycle, enums, and queue configuration.';
+    protected $description = 'Check source identity, retention, enums, queue configuration, and each storage driver in use (connection, schema, lifecycle).';
 
     public function handle(AuditStores $stores): int
     {

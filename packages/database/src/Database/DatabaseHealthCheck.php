@@ -110,7 +110,7 @@ final class DatabaseHealthCheck implements HealthCheck
         }
 
         if ($missing !== []) {
-            $report->error("{$label} table [{$table}] is missing columns: ".implode(', ', $missing).'. Publish and run the latest audit-database migrations.');
+            $report->error("{$label} table [{$table}] is missing columns: ".implode(', ', $missing).'. Run php artisan migrate; to get a newer audit-database migration, re-run php artisan elastic-audit:install.');
 
             return;
         }
