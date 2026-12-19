@@ -287,9 +287,9 @@ Two things to know:
   capture flags and your `ElasticAuditMcp::auth` callback. Outside `local`, nothing is allowed until you register one.
 - **Only some tools appear.** That is intended: tools follow the sources the person may read.
 - **500 with `Auth guard [api] is not defined.`** The middleware names a guard that `config/auth.php` does not define.
-  A config published with 6.1.0 lists `auth:api`, which fails this way in an application that logs in with Sanctum.
-  Replace `auth:api` with `\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class` or with a guard the
-  application has, such as `auth:sanctum`. `php artisan elastic-audit:health` names the guard.
+  A config published with 6.1.0 or 6.1.1 lists `auth:api`, which fails this way in an application that logs in with
+  Sanctum. Replace `auth:api` with `\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class` or with a guard
+  the application has, such as `auth:sanctum`. `php artisan elastic-audit:health` names the guard.
 - **500 with `Elastic Audit MCP: no auth guard for the route`.** The application defines neither an `api` nor a
   `sanctum` guard. Set `ELASTIC_AUDIT_MCP_GUARD` to a guard from `config/auth.php`.
 - **401 when connecting.** The token is not one the route's guard accepts (`elastic-audit:health` shows which guard that
