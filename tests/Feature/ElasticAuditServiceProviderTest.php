@@ -28,7 +28,9 @@ class ElasticAuditServiceProviderTest extends TestCase
             'elastic_audit_metrics.index_alias_write' => null,
         ]);
 
-        (new ElasticsearchServiceProvider($this->app))->register();
+        $provider = new ElasticsearchServiceProvider($this->app);
+        $provider->register();
+        $provider->boot();
 
         $this->assertSame('central_logs_http_logs', config('http_logs.index_alias'));
         $this->assertSame('central_logs_http_logs_write', config('http_logs.index_alias_write'));
@@ -52,7 +54,9 @@ class ElasticAuditServiceProviderTest extends TestCase
             'elastic_audit_metrics.index_alias_write' => 'custom_metrics_write',
         ]);
 
-        (new ElasticsearchServiceProvider($this->app))->register();
+        $provider = new ElasticsearchServiceProvider($this->app);
+        $provider->register();
+        $provider->boot();
 
         $this->assertSame('custom_http', config('http_logs.index_alias'));
         $this->assertSame('custom_http_write', config('http_logs.index_alias_write'));
@@ -65,11 +69,11 @@ class ElasticAuditServiceProviderTest extends TestCase
 
     public function test_main_publish_tag_exposes_enum_stubs_outside_the_package_namespace(): void
     {
-        // The main tag spans both providers: the stubs are the core's, the metrics config the Elasticsearch provider's.
+        // The metrics config and the enum stubs are both the core's.
         $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit');
 
         $stubSource    = realpath(__DIR__.'/../../vendor/tsitsishvili/audit-core/stubs/Enums/ElasticAudit');
-        $metricsSource = realpath(__DIR__.'/../../config/elastic_audit_metrics.php');
+        $metricsSource = realpath(__DIR__.'/../../vendor/tsitsishvili/audit-core/config/elastic_audit_metrics.php');
         $sources       = array_map('realpath', array_keys($paths));
 
         $this->assertNotFalse($stubSource);
@@ -92,7 +96,7 @@ class ElasticAuditServiceProviderTest extends TestCase
             'elastic-audit-elasticsearch' => [ElasticsearchServiceProvider::class, [config_path('log_elasticsearch.php')]],
             'elastic-audit-activity'      => [ElasticAuditServiceProvider::class, [config_path('activity_logs.php')]],
             'elastic-audit-http'          => [ElasticAuditServiceProvider::class, [config_path('http_logs.php'), app_path('Enums/ElasticAudit')]],
-            'elastic-audit-metrics'       => [ElasticsearchServiceProvider::class, [config_path('elastic_audit_metrics.php')]],
+            'elastic-audit-metrics'       => [ElasticAuditServiceProvider::class, [config_path('elastic_audit_metrics.php')]],
             'elastic-audit-mcp'           => [ElasticAuditServiceProvider::class, [config_path('elastic_audit_mcp.php')]],
         ];
 
