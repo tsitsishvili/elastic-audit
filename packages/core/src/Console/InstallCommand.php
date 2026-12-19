@@ -631,7 +631,18 @@ class InstallCommand extends Command
             }
 
             $lines[] = 'MCP server: it answers only in the local environment until you set ElasticAuditMcp::auth(). See MCP.md#who-can-use-it';
-            $lines[] = 'MCP server: set up Passport for the assistants\' login. See MCP.md#login-oauth-for-claude-and-chatgpt';
+            $auth    = ElasticAuditMcp::routeAuth();
+
+            foreach ($auth['problems'] as $problem) {
+                // The health report may already have put it under "What's left".
+                if (! in_array("Health: MCP: {$problem}", $this->left, true)) {
+                    $lines[] = "MCP server: {$problem} See MCP.md#login-oauth-for-claude-and-chatgpt";
+                }
+            }
+
+            if ($auth['problems'] === [] && $auth['guards'] !== []) {
+                $lines[] = 'MCP server: people log in through the '.implode(' or ', $auth['guards']).' auth guard. Claude and ChatGPT log in over OAuth, which needs Passport. See MCP.md#login-oauth-for-claude-and-chatgpt';
+            }
         }
 
         $this->newLine();

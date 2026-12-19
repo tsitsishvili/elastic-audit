@@ -100,7 +100,9 @@ and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` con
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
   a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
   never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
-  spans only when metrics are on. See [MCP.md](https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md).
+  spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
+  the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
+  defines. See [MCP.md](https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md).
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. It checks the configured driver of
   each subsystem: the Elasticsearch connection, aliases and mappings, or the database connection, tables and columns.
   Add `--json` for deployment automation. Use `--all` only when aliases or tables for disabled subsystems have also

@@ -35,6 +35,24 @@ Use the tag rather than `--provider`: the performance dashboard's views now come
 service provider, so publishing by the core provider leaves them out. Applications that never published the views have
 nothing to do.
 
+### Medium impact: the MCP route picks its auth guard
+
+Only applications that enabled the MCP server are affected. The default `elastic_audit_mcp.middleware` was
+`['auth:api', 'throttle:60,1']`. In an application without an `api` guard, for example one that logs in with Sanctum,
+every request to the route failed with `Auth guard [api] is not defined.` The default is now:
+
+```php
+'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
+```
+
+`AuthenticateMcp` uses the guard named by the new `ELASTIC_AUDIT_MCP_GUARD` setting (`elastic_audit_mcp.guard`), else
+`api` when `config/auth.php` defines it, else `sanctum`. With none of them it refuses every request; it never lets one
+through without a login. An application with an `api` guard keeps using it.
+
+A `config/elastic_audit_mcp.php` published with 6.x still lists `auth:api`. If the application has no `api` guard,
+replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
+`php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
+
 ### Low impact: `elastic-audit:install --mcp` alone no longer sets up Elasticsearch
 
 The installer runs storage setup only for the features that store data: activity logs, HTTP logs, metrics and
