@@ -157,6 +157,37 @@ An application that stores both subsystems in a database and does not use perfor
 two have their own version lines). The Elasticsearch commands (`*:create-index`, `*:rollover`,
 `elastic-audit:lifecycle-policy`) go with it, so remove them from deploy scripts first.
 
+## Upgrading from 6.1.2
+
+6.1.3 is a patch release, so an existing `^6.0` constraint picks it up with
+`composer update tsitsishvili/elastic-audit`. Only applications that enabled performance monitoring
+(`ELASTIC_AUDIT_METRICS_ENABLED=true`) are affected. No default or mapping changed, so no create-index or rollover run
+is required.
+
+### Medium impact: scheduled task fingerprints change
+
+`scheduler.fingerprint` was a plain SHA-256 of the task's description or command, which anyone reading the metrics
+could use to confirm a guess at a command holding a secret. It is now an HMAC under a key derived from `APP_KEY`, so
+every scheduled task gets a new fingerprint. Do not compare fingerprints across the upgrade or across an `APP_KEY`
+rotation. No fingerprint is stored when `APP_KEY` is empty.
+
+### Low impact: some query statements keep only their first keyword
+
+When a statement's literals end in different places depending on whether the database treats a backslash as an
+escape, `db.statement` now keeps only the leading keyword (for example `UPDATE`) and `db.fingerprint` is taken from
+it, so those statements group together. On MySQL this needs a backslash right before a quote in an inline literal and
+a connection that configures neither `modes` nor `strict` (Laravel's default `config/database.php` sets `strict`). On
+PostgreSQL, whose `standard_conforming_strings` setting the package cannot see, the backslash before a quote is enough.
+Laravel binds values, so such inline literals are rare. A connection whose `modes` include `NO_BACKSLASH_ESCAPES` now
+has its literals read that way.
+
+### Low impact: more outbound path segments become `{id}`
+
+Outbound request paths (`http.path`, and the span name `METHOD host/path`) now also replace random-looking letters
+without digits, segments shorter than eight characters that mix letters and digits, and dates with `{id}`, and drop
+`;` matrix parameters. Short names with one number (`v2`, `oauth2`, `i18n`) and camelCase method names are kept. The
+same endpoint can group under a different name before and after the upgrade.
+
 ## Upgrading from 6.0.0
 
 6.1.0 is a minor release, so an existing `^6.0` constraint picks it up with
