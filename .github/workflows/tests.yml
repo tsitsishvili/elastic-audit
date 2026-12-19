@@ -113,9 +113,9 @@ jobs:
           composer init --name=ci/standalone --no-interaction
           composer config minimum-stability dev
           composer config prefer-stable true
-          composer config repositories.core "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/core\", \"options\": {\"versions\": {\"tsitsishvili/audit-core\": \"7.0.x-dev\"}}}"
-          composer config repositories.database "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/database\", \"options\": {\"versions\": {\"tsitsishvili/audit-database\": \"7.0.x-dev\"}}}"
-          composer require tsitsishvili/audit-database:7.0.x-dev --no-interaction
+          composer config repositories.core "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/core\", \"options\": {\"versions\": {\"tsitsishvili/audit-core\": \"1.x-dev\"}}}"
+          composer config repositories.database "{\"type\": \"path\", \"url\": \"${GITHUB_WORKSPACE}/packages/database\", \"options\": {\"versions\": {\"tsitsishvili/audit-database\": \"1.x-dev\"}}}"
+          composer require tsitsishvili/audit-database:1.x-dev --no-interaction
           test ! -e vendor/elasticsearch
 
   database:
