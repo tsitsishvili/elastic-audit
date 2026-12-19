@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.0] - 2026-12-17
 
-HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is split into
-smaller packages. An application that keeps its logs in Elasticsearch upgrades without code or config changes; only
+HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is now the
+Elasticsearch driver of a shared core. An application that keeps its logs in Elasticsearch upgrades without code or config changes; only
 customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md#upgrading-from-6x).
 
 ### Breaking
@@ -30,17 +30,17 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   3.35+. It supports the same dashboards, filters, overview charts, MCP tools, retention and pruning, health checks and
   installer as the Elasticsearch driver. Records are stored whole in a `document` column, with the filter fields copied
   into indexed columns. Writes stay queued and are idempotent by `event_id`. See
-  [Database Storage](AUDIT_LOGS.md#database-storage), including how it differs from Elasticsearch.
+  [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage), including how it differs from Elasticsearch.
 - Storage is chosen per subsystem with `HTTP_LOGS_DRIVER` / `http_logs.driver` and `ACTIVITY_LOGS_DRIVER` /
   `activity_logs.driver` (`elasticsearch` or `database`, default `elasticsearch`).
 - `config/audit_database.php`: `connection` (`AUDIT_DB_CONNECTION`, the default connection when unset) and the table
   names `tables.http_logs` (`audit_http_logs`) and `tables.activity_logs` (`audit_activity_logs`). Publish tags
   `elastic-audit-database` (config and migrations), `audit-database-config` and `audit-database-migrations`.
-- Split packages with their own 1.x version line, starting at 1.0.0: `tsitsishvili/audit-core` (capture, redaction,
-  queued jobs, dashboards, MCP server, installer and health command), `tsitsishvili/audit-elasticsearch` (the
-  Elasticsearch driver, index management and performance monitoring) and `tsitsishvili/audit-database` (the database
-  driver, without the Elasticsearch client). `tsitsishvili/elastic-audit` 7.x contains all three and replaces them at
-  `^1.0`. Every class keeps its name and namespace.
+- Separate repositories with their own 1.x version line: `tsitsishvili/audit-core` (capture, redaction, queued jobs,
+  dashboards, MCP server, installer, health command and the test kit) and `tsitsishvili/audit-database` (the database
+  driver, without the Elasticsearch client). `tsitsishvili/elastic-audit` is now the Elasticsearch driver, with index
+  management and performance monitoring, and requires `tsitsishvili/audit-core:^1.1`. Every class keeps its name and
+  namespace.
 - `elastic-audit:install` asks where HTTP logs and activity logs should be stored when both drivers are installed, and
   takes `--http-driver=` and `--activity-driver=`. A non-interactive re-run keeps the configured driver. For the
   database it publishes the config and migrations, never twice, and asks before running `php artisan migrate`; a
@@ -92,7 +92,7 @@ the [Upgrade Guide](UPGRADE.md#upgrading-from-600).
   `search_activity`, `search_http_logs`, `get_event`, `explain_trace` and `list_filter_values`; `search_activity` also
   filters by `request_id`. Access is decided per source by `ElasticAuditMcp::auth()`, separately from
   `Dashboard::auth()`, and is limited to the `local` environment until a callback is registered. Every tool call is
-  audited as `elastic_audit.mcp.tool_called`, and `elastic-audit:health` checks the route. See [MCP.md](MCP.md).
+  audited as `elastic_audit.mcp.tool_called`, and `elastic-audit:health` checks the route. See [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
 
 ## [6.0.0] - 2026-12-05
 

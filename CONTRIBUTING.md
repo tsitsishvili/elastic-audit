@@ -4,6 +4,19 @@ This package is shared by internal Laravel applications. Keep changes small, exp
 
 Before contributing, read the [Coding Standards](CODING_STANDARDS.md).
 
+## About this repository
+
+`tsitsishvili/elastic-audit` is the Elasticsearch storage driver of Elastic Audit, plus application performance
+monitoring. The logging API, redaction, queued writes, dashboards, MCP server, installer, health command and the test
+kit live in [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core); the database driver is
+[`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database). Each is its own repository.
+
+- A change the driver needs from core, such as a new contract method or a shared data object, goes to audit-core first
+  and is tagged before this repository raises its `tsitsishvili/audit-core` constraint.
+- Every class keeps the `Tsitsishvili\ElasticAudit\` namespace, whichever repository holds it.
+- Documentation of core features (logging, redaction, dashboards, MCP) belongs in audit-core. Link to it with absolute
+  GitHub URLs.
+
 ## Local Setup
 
 Composer lock files are intentionally not committed for this library. Confirm the active PHP binary first, then resolve
@@ -12,7 +25,6 @@ dependencies for that runtime:
 ```bash
 php -v
 composer update
-npm ci
 ```
 
 If multiple PHP versions are installed, invoke Composer through the intended binary. For example, a Homebrew PHP 8.4
@@ -21,6 +33,19 @@ installation may use:
 ```bash
 /opt/homebrew/opt/php@8.4/bin/php /usr/local/bin/composer update
 ```
+
+To work against a local checkout of audit-core instead of its tag, keep a gitignored `composer.local.json`: a copy of
+`composer.json` with a path repository for the sibling checkout, never committed.
+
+```json
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true}}]
+```
+
+```bash
+COMPOSER=composer.local.json composer update
+```
+
+Its lock, `composer.local.lock`, is gitignored too.
 
 Do not reuse a `vendor/` directory resolved by a newer PHP version when testing an older runtime. Either resolve
 dependencies again with that runtime or use a clean container.
@@ -35,11 +60,10 @@ composer format:test
 ```
 
 Run the package tests after a test runner is configured (see
-[Development / Testing](AUDIT_LOGS.md#development--testing)):
+[Development / Testing](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#development--testing)):
 
 ```bash
 composer test
-npm run build
 ```
 
 With a disposable Elasticsearch cluster listening on port 9200, run the real integration smoke test:
@@ -49,43 +73,7 @@ ELASTICSEARCH_INTEGRATION=1 ELASTICSEARCH_URL=http://127.0.0.1:9200 \
     vendor/bin/phpunit tests/Integration/ElasticsearchSmokeTest.php
 ```
 
-The database driver's tests run on in-memory SQLite. To run them on a disposable MySQL, MariaDB or PostgreSQL server,
-set `AUDIT_TEST_DB` to `mysql`, `mariadb` or `pgsql` and the server with `AUDIT_TEST_DB_HOST`, `AUDIT_TEST_DB_PORT`,
-`AUDIT_TEST_DB_DATABASE`, `AUDIT_TEST_DB_USERNAME` and `AUDIT_TEST_DB_PASSWORD`:
-
-```bash
-AUDIT_TEST_DB=mysql AUDIT_TEST_DB_PORT=3306 AUDIT_TEST_DB_PASSWORD=password vendor/bin/phpunit tests/Unit/Database
-```
-
-Generated files under `packages/core/public/vendor/elastic-audit` are committed so Composer consumers do not need
-Node.js; rebuild and commit them whenever dashboard templates, CSS, JavaScript, or frontend dependencies change.
-
-## Packages
-
-The repository holds three packages under `packages/`:
-
-| Folder                   | Composer package                   |
-|--------------------------|------------------------------------|
-| `packages/core`          | `tsitsishvili/audit-core`          |
-| `packages/elasticsearch` | `tsitsishvili/audit-elasticsearch` |
-| `packages/database`      | `tsitsishvili/audit-database`      |
-
-The root `composer.json` is `tsitsishvili/elastic-audit`: it contains all three and `replace`s them. Issues and pull
-requests come to this repository only.
-
-- Every class keeps the `Tsitsishvili\ElasticAudit\` namespace, whichever package holds it. Core must not use a class
-  from `packages/elasticsearch` or `packages/database`, nor require `elasticsearch/elasticsearch`;
-  `tests/Architecture/PackageBoundaryTest.php` enforces this.
-- `AGENTS.md` and `resources/boost` live at the repository root, where Laravel Boost finds them in
-  `tsitsishvili/elastic-audit`. `packages/core` holds byte copies for `tsitsishvili/audit-core`. After editing either,
-  run `scripts/sync-core-docs.sh`; the tests and CI fail when the copies drift. Links in `AGENTS.md` must work at the
-  repository root and inside audit-core, so link files outside `packages/core` with absolute GitHub URLs.
-
-### Package versions
-
-The split packages have their own 1.x version line. `tsitsishvili/elastic-audit` 7.x contains all three and replaces
-them at `^1.0`, and the two drivers require `tsitsishvili/audit-core` at `^1.0`. Raise that floor when a driver starts
-using a newer core API.
+The tests of core, and the dashboard assets, are in audit-core; this repository has no frontend build.
 
 ## Development Guidelines
 
@@ -138,8 +126,7 @@ Before tagging a release:
 - Run the runtime dependency audit.
 - Run tests.
 - Run static analysis and the formatting check.
-- Run the PHP compatibility matrix, the Elasticsearch 8/9 smoke matrix and the MySQL, MariaDB and PostgreSQL matrix.
-- Rebuild dashboard assets.
+- Run the PHP compatibility matrix and the Elasticsearch 8/9 smoke matrix.
 - Review redaction-sensitive changes carefully.
 - Update `CHANGELOG.md`.
 - Commit the release changes.

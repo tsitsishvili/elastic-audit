@@ -10,8 +10,7 @@ The package observes inbound HTTP requests, completed SQL queries, queue publish
 scheduled tasks, outbound Laravel HTTP calls, Redis commands, cache operations, mail sends, and notification sends.
 It suppresses its own queue delivery and Elasticsearch indexing so the telemetry describes the consuming application.
 
-Performance monitoring is part of the Elasticsearch driver (`tsitsishvili/audit-elasticsearch`, included in
-`tsitsishvili/elastic-audit`) and stores only in Elasticsearch. It has no driver setting, and it works whichever driver
+Performance monitoring is part of `tsitsishvili/elastic-audit`, the Elasticsearch driver, and stores only in Elasticsearch. It has no driver setting, and it works whichever driver
 the HTTP and activity logs use. An application with only the database driver installed has no metrics, profiles,
 performance dashboard or trace page, and its logs carry a trace ID only when an incoming `traceparent` header or the
 log context supplies one.

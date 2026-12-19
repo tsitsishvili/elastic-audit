@@ -8,18 +8,19 @@ Changes are tagged by **likelihood of impact** so you can quickly find what affe
 ## Upgrading from 6.x
 
 7.0.0 is a major release: HTTP logs and activity logs can be stored in a database as well as in Elasticsearch, and the
-package is split into smaller packages. An existing `^6.0` constraint does not pick it up. Require it with:
+package is now the Elasticsearch driver of a shared core, `tsitsishvili/audit-core`. An existing `^6.0` constraint does
+not pick it up. Require it with:
 
 ```bash
 composer require tsitsishvili/elastic-audit:^7.0
 ```
 
-`tsitsishvili/elastic-audit` still installs everything: the core, the Elasticsearch driver with performance monitoring,
-and the database driver. **An application that keeps its logs in Elasticsearch needs no code or config change.** Both
-subsystems stay on Elasticsearch until you set a driver. Config files and keys, `.env` variables, artisan commands,
-route names, publish tags and class names are unchanged, and so are index names, aliases and mappings, so no
-create-index or rollover run is required. Jobs queued by 6.x run under 7.0, and listeners for `AuditOperationFailed`
-keep firing.
+This also installs `tsitsishvili/audit-core`, which now holds capture, redaction, the queued jobs, the dashboards, the
+MCP server, the installer and the health command. **An application that keeps its logs in Elasticsearch needs no code
+or config change.** Both subsystems stay on Elasticsearch until you set a driver. Config files and keys, `.env`
+variables, artisan commands, route names, publish tags and class names are unchanged, and so are index names, aliases
+and mappings, so no create-index or rollover run is required. Jobs queued by 6.x run under 7.0, and listeners for
+`AuditOperationFailed` keep firing.
 
 ### Medium impact: republish customized dashboard views
 
@@ -82,8 +83,9 @@ activity rows cannot be read. The rest of the performance dashboard keeps its wo
 
 ### Optional: store a subsystem in a database
 
-`tsitsishvili/elastic-audit` already includes the database driver, for MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or
-SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move HTTP logs, activity logs or both:
+The database driver is a separate package, `tsitsishvili/audit-database`, for MySQL 8+, MariaDB 10.6+, PostgreSQL 13+
+or SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move HTTP logs, activity logs or both,
+first install it next to this package: `composer require tsitsishvili/audit-database:^1.0`. Then:
 
 1. Set the driver in `.env`, and point `AUDIT_DB_CONNECTION` at a dedicated connection from `config/database.php`, so
    audit writes never share the application's transactions or load. Without it, the tables go on the default
@@ -114,7 +116,7 @@ SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move
 `php artisan elastic-audit:install --http --http-driver=database` (or `--activity --activity-driver=database`) does
 steps 1 and 2 for a subsystem, apart from `AUDIT_DB_CONNECTION`, and asks before it runs the migrations. Existing
 records stay in Elasticsearch: nothing is copied between stores, and the dashboards and MCP tools read only the
-subsystem's current driver. See [Database Storage](AUDIT_LOGS.md#database-storage) for how the driver differs from
+subsystem's current driver. See [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage) for how the driver differs from
 Elasticsearch.
 
 **Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the trace page) has no driver setting
@@ -122,10 +124,8 @@ and needs the Elasticsearch driver and its connection whichever driver the logs 
 
 An application that stores both subsystems in a database and does not use performance monitoring can replace
 `tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.0`, which leaves out the Elasticsearch client (the
-split packages have their own 1.x version line). The
-Elasticsearch commands (`*:create-index`, `*:rollover`, `elastic-audit:lifecycle-policy`) go with it, so remove them
-from deploy scripts first. With Laravel Boost, also require `tsitsishvili/audit-core`, which now ships the agent
-resources.
+two have their own version lines). The Elasticsearch commands (`*:create-index`, `*:rollover`,
+`elastic-audit:lifecycle-policy`) go with it, so remove them from deploy scripts first.
 
 ## Upgrading from 6.0.0
 
@@ -136,7 +136,7 @@ required.
 ### Optional: MCP server
 
 The read-only MCP server is off by default and is not registered unless `laravel/mcp` is installed and
-`ELASTIC_AUDIT_MCP_ENABLED=true`. Read [MCP.md](MCP.md) before turning it on: tool results are sent to the AI vendor
+`ELASTIC_AUDIT_MCP_ENABLED=true`. Read [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) before turning it on: tool results are sent to the AI vendor
 behind the assistant.
 
 ## Upgrading from 5.3.1
@@ -676,7 +676,7 @@ behind a TLS-terminating proxy that does not forward the original request scheme
 No action is required. The package now ships Laravel Boost guidelines, an `elastic-audit-development` Agent Skill, and
 a standalone `AGENTS.md` guide. Nothing is enabled automatically and no runtime behavior changes.
 
-To use them, see [AI Agents](README.md#ai-agents). Applications using Laravel Boost can run
+To use them, see [AI Agents](https://github.com/tsitsishvili/audit-core/blob/main/README.md#ai-agents). Applications using Laravel Boost can run
 `php artisan boost:update --discover` and select `tsitsishvili/elastic-audit (guidelines, skills)`. Applications not
 using Boost can read `vendor/tsitsishvili/elastic-audit/AGENTS.md` directly, or run:
 
@@ -803,7 +803,7 @@ add it to the relevant `allow` list (see below).
 
 > Word matching is precise: built-in words only match on word boundaries (`key` does not match `monkey`
 > or `keyword`), and `token`/`key` match only as the final word (`access_token` is redacted, but the
-> non-secret `token_type` is kept). See [Redaction Notes](AUDIT_LOGS.md#redaction-notes).
+> non-secret `token_type` is kept). See [Redaction Notes](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#redaction-notes).
 
 ### New, optional: configurable redaction
 
