@@ -61,6 +61,16 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
 - The MCP tools read through the configured drivers. `explain_trace` includes timed spans only when the Elasticsearch
   driver is installed and metrics are on, and otherwise answers from HTTP and activity rows.
 - The trace page shows HTTP and activity rows from whichever driver stores them.
+- Application performance monitoring moved to audit-core: capture, the `Performance` facade, the two queue jobs,
+  `config/elastic_audit_metrics.php`, the Performance dashboard and trace search, the prune commands and the generic
+  health checks. This package keeps the Elasticsearch metrics and profile stores, mappings, index and rollover
+  commands, lifecycle and the Elasticsearch metrics health checks. Config keys, `.env` variables, commands, routes and
+  job classes are unchanged; the one new key is `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`, default
+  `elasticsearch`). The guide moved to audit-core's [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+- Performance monitoring is available only when metrics are enabled and a store is registered for the metrics driver;
+  otherwise it is off, the dashboard and trace routes are not registered, and `elastic-audit:health` reports an error.
+- The performance overview view receives `$overview` (a `MetricsOverview`) instead of `$data`; republish published
+  metrics views with `elastic-audit-views`.
 
 ## [6.1.2] - 2026-12-19
 

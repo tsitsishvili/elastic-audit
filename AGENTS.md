@@ -10,16 +10,16 @@ safety rules.
 
 `tsitsishvili/elastic-audit` is the Elasticsearch storage driver for `tsitsishvili/audit-core`. It stores HTTP logs and
 activity logs in Elasticsearch, manages their indexes and lifecycle policy, and holds application performance
-monitoring (APM): the metrics recorder, instrumentation, indexers, profilers and the Performance dashboard's controller
-and routes. A later change moves APM into core.
+monitoring storage: the Elasticsearch metrics and profile stores, their mappings, and the index, rollover and lifecycle
+commands. APM itself (capture, the Performance dashboard, `config/elastic_audit_metrics.php`) lives in audit-core.
 
 | Repository                    | Role                                                                                                   |
 |-------------------------------|--------------------------------------------------------------------------------------------------------|
 | `tsitsishvili/audit-core`     | Capture, redaction, queued jobs, dashboards and assets, MCP, installer, health command, the test kit.  |
-| `tsitsishvili/elastic-audit`  | This repository: the Elasticsearch driver and APM.                                                     |
+| `tsitsishvili/elastic-audit`  | This repository: the Elasticsearch driver, including the metrics and profile stores.                   |
 | `tsitsishvili/audit-database` | The database driver.                                                                                   |
 
-The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php`, `elastic_audit_metrics.php`),
+The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php`),
 `routes/` and `resources/boost`. The provider is
 `Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider`.
 
@@ -39,7 +39,8 @@ The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php
 
   Its lock, `composer.local.lock`, is gitignored too.
 - Documentation of core features lives in audit-core. Link to it with absolute GitHub URLs; keep only this driver's
-  facts (config, commands, indexes, APM) in this repository's `README.md` and `METRICS.md`.
+  facts (config, commands, indexes, APM storage) in this repository's `README.md`. The performance monitoring guide is
+  [METRICS.md in audit-core](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 - Never store raw secrets, tokens, passwords, full payment data or unredacted authorization headers, and never put SQL
   bindings, HTTP bodies, query strings, URL credentials or error messages in metric documents.
 - Keep logging failures isolated from application behavior.

@@ -34,7 +34,21 @@ php artisan vendor:publish --tag=elastic-audit-views --force
 
 The `elastic-audit-views` tag and the core provider publish every view, the performance dashboard's metrics views
 included: they live in audit-core's `resources/views/metrics`. Applications that never published the views have
-nothing to do.
+nothing to do. The performance overview view now receives an `$overview` object (a `MetricsOverview`) instead of
+`$data`, so a published copy of the metrics views shows no data until you republish it.
+
+### Medium impact: performance monitoring moved to audit-core
+
+Capture, `config/elastic_audit_metrics.php`, the `Performance` facade, the Performance dashboard and trace search now
+ship with audit-core; this package is the Elasticsearch metrics and profile store. Nothing changes for applications
+that use the Elasticsearch driver: config keys, `.env` variables, commands, routes and job classes are as before. A
+new setting, `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`), selects the
+store; it is not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension. Performance monitoring is active
+only when metrics are enabled and a store is registered. The dashboard routes exist only then, and `elastic-audit:health`
+reports an error when metrics are enabled without a store. The guide is audit-core's [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+
+The performance overview view now receives `$overview` instead of `$data`. If you published the metrics views,
+republish them (`php artisan vendor:publish --tag=elastic-audit-views --force`) and apply your changes again.
 
 ### Medium impact: the MCP route picks its auth guard
 
@@ -444,8 +458,8 @@ or drop `--all` so health only checks enabled subsystems.
 ### Low impact: optional application performance metrics
 
 Application metrics are disabled by default. To adopt automatic endpoint, completed-query, queue-job, Artisan-command,
-and outbound Laravel HTTP timing, add or publish `config/elastic_audit_metrics.php`, enable the master switch, and
-provision the dedicated indexes:
+and outbound Laravel HTTP timing, publish `config/elastic_audit_metrics.php` (shipped by audit-core), enable the master
+switch, and provision the dedicated indexes:
 
 ```bash
 php artisan elastic-audit:lifecycle-policy
@@ -458,7 +472,7 @@ Sampled PHP profiles live in a separate strict index and require `ext-excimer` (
 sampling) or modern `ext-xhprof`. Keep workers running for `ELASTIC_AUDIT_METRICS_QUEUE` and
 `ELASTIC_AUDIT_PROFILES_QUEUE`. Review sampling, minimum-duration thresholds, SQL statements, outbound paths, schedule
 descriptions, and source-path capture before enabling all operations in production. See
-[Application Performance Monitoring](METRICS.md).
+[Application Performance Monitoring](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 
 ### Low impact: dashboard assets rebuilt
 

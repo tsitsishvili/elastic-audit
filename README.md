@@ -22,11 +22,12 @@ performance monitoring (APM): metrics, traces and profiles, stored in Elasticsea
   policy.
 - **Index and retention commands** for logs, metrics and profiles.
 - **Elasticsearch health checks** for `php artisan elastic-audit:health`.
-- **Performance monitoring, optional.** Transactions, spans and sampled PHP profiles, with a Performance dashboard. See
-  the [Metrics Guide](METRICS.md).
+- **Performance monitoring storage, optional.** The Elasticsearch metrics and profiles stores behind audit-core's
+  performance monitoring: indexes, rollover and lifecycle. See [Performance monitoring storage](#performance-monitoring-storage).
 
-Logging an outgoing request, recording activity, redaction, the HTTP and activity dashboards and the MCP server are
-core features, documented in audit-core. They work the same with this driver or the database driver.
+Logging an outgoing request, recording activity, redaction, the HTTP and activity dashboards, the MCP server and
+performance monitoring itself (capture, the Performance dashboard, trace search, profiles) are core features, documented
+in audit-core. They work the same with this driver or the database driver.
 
 ## Install
 
@@ -51,7 +52,7 @@ Requirements:
 
 ```bash
 php artisan vendor:publish --tag=elastic-audit-elasticsearch   # config/log_elasticsearch.php
-php artisan vendor:publish --tag=elastic-audit-metrics         # config/elastic_audit_metrics.php
+php artisan vendor:publish --tag=elastic-audit-metrics         # config/elastic_audit_metrics.php (the file ships with audit-core)
 ```
 
 Both are also included in `--tag=elastic-audit`. Each subsystem reads its own driver setting, and both default to
@@ -69,6 +70,7 @@ Both are also included in `--tag=elastic-audit`. Each subsystem reads its own dr
 | `LOG_ELASTICSEARCH_INDEX_PREFIX` | `log_elasticsearch.index_prefix` | derived from `APP_NAME` |
 | `LOG_ELASTICSEARCH_REPLICAS` | `log_elasticsearch.replicas` | `1` |
 | `LOG_ELASTICSEARCH_LIFECYCLE_ENABLED` | `log_elasticsearch.lifecycle.enabled` | `true` |
+| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | `elasticsearch` |
 | `ELASTIC_AUDIT_METRICS_ENABLED` | `elastic_audit_metrics.enabled` | `false` |
 | `ELASTIC_AUDIT_METRICS_RETENTION_DAYS` | `elastic_audit_metrics.retention_days` | `30` |
 | `ELASTIC_AUDIT_PROFILES_ENABLED` | `elastic_audit_metrics.profiles.enabled` | `true` |
@@ -100,13 +102,26 @@ another driver. Run `php artisan list` for the full set.
 reachable, the aliases and write index exist, mappings are compatible, lifecycle retention is configured, and
 credentials are not sent over plain HTTP. Add `--json` for deployment automation.
 
-## Performance monitoring
+## Performance monitoring storage
 
-Optional and off by default. It captures transactions and spans for inbound HTTP, SQL, queues, commands, scheduled
-tasks, outbound Laravel HTTP, Redis, cache, mail and notifications. Timings go to a metrics index, and sampled
-Excimer/XHProf call stacks to a separate profiles index; the Performance dashboard links transactions, traces and
-profiles. It excludes request bodies, SQL bindings, query strings, message content, cache keys, Redis arguments and
-error messages. See the [Metrics Guide](METRICS.md).
+Application performance monitoring (capture, configuration, the Performance dashboard, trace search and profiles) is a
+core feature and needs a metrics store; this package is that store, in Elasticsearch. It is optional and off by default;
+see audit-core's [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) for what is captured and how to configure it. The driver is
+`ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP
+profiler extension.
+
+- `<index_prefix>_metrics` holds transactions and spans; `<index_prefix>_profiles` holds sampled PHP call stacks linked
+  to their transaction. Both use the connection in `config/log_elasticsearch.php`, with the aliases from
+  `elastic_audit_metrics.index_alias` and `elastic_audit_metrics.profiles.index_alias` (null derives them from the
+  index prefix).
+- Provision them with `elastic-audit:lifecycle-policy`, `elastic-audit:metrics:create-index` and
+  `elastic-audit:profiles:create-index`; roll them over with the matching `*:rollover` commands. Run the metrics
+  create-index command again after a release that changes the metrics schema; it updates the template and rolls over
+  the strict write mapping.
+- The lifecycle (ILM) policy rolls the indexes over and deletes expired ones; `retention_days` and
+  `profiles.retention_days` control what the prune commands delete.
+- `elastic-audit:health` checks the metrics and profiles aliases, write indexes and mappings when the metrics driver is
+  `elasticsearch`.
 
 ## Features documented in audit-core
 
@@ -124,7 +139,7 @@ error messages. See the [Metrics Guide](METRICS.md).
 
 [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) is the other storage driver. It stores
 logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+ and does not need the Elasticsearch client. Metrics,
-profiles and the trace page need this package whichever driver the logs use. Records are never moved between stores:
+profiles and the trace page need a metrics store, and today this package is the only one, whichever driver the logs use. Records are never moved between stores:
 switching a subsystem to another driver starts it on an empty store.
 
 ## Project Documents
