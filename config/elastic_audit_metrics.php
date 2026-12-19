@@ -94,7 +94,7 @@ return [
             'sample_rate'     => env('ELASTIC_AUDIT_METRICS_SCHEDULED_TASKS_SAMPLE_RATE', 1.0),
             'min_duration_ms' => env('ELASTIC_AUDIT_METRICS_SCHEDULED_TASKS_MIN_DURATION_MS', 0),
             // Descriptions and shell commands can contain secrets. The default
-            // uses a constant label plus a non-reversible fingerprint.
+            // uses a constant label plus a fingerprint keyed by APP_KEY.
             'include_description' => env('ELASTIC_AUDIT_METRICS_SCHEDULED_TASKS_INCLUDE_DESCRIPTION', false),
         ],
         'outgoing_http' => [

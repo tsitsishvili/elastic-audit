@@ -753,6 +753,36 @@ class MetricsInstrumentationTest extends TestCase
             && $job->items[0]->outcome === MetricData::OUTCOME_FAILURE);
     }
 
+    public function test_a_scheduled_task_fingerprint_needs_the_application_key_to_reproduce(): void
+    {
+        Bus::fake();
+        $command = "curl -H 'Authorization: Bearer sk_live_secret' https://billing.example.test/sync";
+
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('a', 32))]);
+        $this->runScheduledTask($command);
+        $this->runScheduledTask($command);
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('b', 32))]);
+        $this->runScheduledTask($command);
+
+        [$first, $again, $otherKey] = $this->scheduledTaskFingerprints();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', (string) $first);
+        $this->assertSame($first, $again);
+        $this->assertNotSame($first, $otherKey);
+        // A plain hash would let anyone holding the metrics confirm a guess at the command.
+        $this->assertNotSame(hash('sha256', $command), $first);
+    }
+
+    public function test_a_scheduled_task_has_no_fingerprint_without_an_application_key(): void
+    {
+        Bus::fake();
+        config(['app.key' => '']);
+
+        $this->runScheduledTask("curl -H 'Authorization: Bearer sk_live_secret' https://billing.example.test/sync");
+
+        $this->assertSame([null], $this->scheduledTaskFingerprints());
+    }
+
     public function test_spans_recorded_after_termination_are_sent_at_once(): void
     {
         Bus::fake();
@@ -837,5 +867,24 @@ class MetricsInstrumentationTest extends TestCase
 
         $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.profiles.enabled', false);
+    }
+
+    private function runScheduledTask(string $command): void
+    {
+        $task = $this->app->make(Schedule::class)->exec($command);
+
+        Event::dispatch(new ScheduledTaskStarting($task));
+        Event::dispatch(new ScheduledTaskFinished($task, 0.1));
+    }
+
+    /** @return list<mixed> */
+    private function scheduledTaskFingerprints(): array
+    {
+        return Bus::dispatched(LogMetricBatchJob::class)
+            ->flatMap(static fn (LogMetricBatchJob $job): array => $job->items)
+            ->filter(static fn (MetricData $metric): bool => $metric->type === MetricData::TYPE_SCHEDULED_TASK)
+            ->map(static fn (MetricData $metric): mixed => $metric->scheduler['fingerprint'] ?? null)
+            ->values()
+            ->all();
     }
 }

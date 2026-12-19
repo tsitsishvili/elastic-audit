@@ -240,7 +240,8 @@ with ordinary backslashes.
 - Resolved route templates/names are captured; unmatched requests use the constant `unmatched` label.
 - Outbound paths normalize common dynamic identifiers. Disable `capture.outgoing_http.include_path` when static path
   segments can still contain sensitive application data.
-- Scheduled task descriptions/commands are hashed by default. `scheduled_tasks.include_description=true` is an
+- Scheduled task descriptions/commands are stored only as a fingerprint by default: an HMAC under a key derived from
+  `APP_KEY`, so it changes when the key does and is absent without one. `scheduled_tasks.include_description=true` is an
   explicit data-storage decision and should be security-reviewed.
 - Laravel only emits `QueryExecuted` for completed queries. Failed SQL is therefore not observed by this integration.
 - Only Laravel's HTTP client is automatically instrumented; arbitrary Guzzle/cURL traffic is outside this package.

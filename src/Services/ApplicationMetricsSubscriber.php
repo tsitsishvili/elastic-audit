@@ -98,7 +98,7 @@ final class ApplicationMetricsSubscriber
     /** @var array<int, true> */
     private array $daemonCommands = [];
 
-    /** @var array<int, array{token: ?string, name: string, fingerprint: string}> */
+    /** @var array<int, array{token: ?string, name: string, fingerprint: ?string}> */
     private array $scheduledTasks = [];
 
     /** @var array<string, list<int>> */
@@ -728,7 +728,7 @@ final class ApplicationMetricsSubscriber
         return ExecutionContextId::current()."|{$notification}|{$notifiable}|".(string) $event->channel;
     }
 
-    /** @return array{string, string} */
+    /** @return array{string, ?string} */
     private function scheduledTaskIdentity(object $task): array
     {
         $raw = isset($task->description) && is_string($task->description) && $task->description !== ''
@@ -738,7 +738,23 @@ final class ApplicationMetricsSubscriber
             ? mb_strcut($raw, 0, 512, 'UTF-8')
             : 'scheduled.task';
 
-        return [$name, hash('sha256', $raw)];
+        return [$name, $this->scheduledTaskFingerprint($raw)];
+    }
+
+    /**
+     * Keyed, because a plain hash of a command that embeds a secret lets anyone who reads the
+     * metrics confirm a guess at it. No application key, no fingerprint.
+     */
+    private function scheduledTaskFingerprint(string $raw): ?string
+    {
+        $appKey = (string) config('app.key');
+
+        if ($appKey === '') {
+            return null;
+        }
+
+        // A key derived for this use, so the application key itself only ever encrypts.
+        return hash_hmac('sha256', $raw, hash_hmac('sha256', 'elastic-audit.scheduled-task-fingerprint', $appKey));
     }
 
     /**
