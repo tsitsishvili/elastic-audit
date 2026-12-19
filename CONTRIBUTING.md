@@ -62,7 +62,7 @@ Node.js; rebuild and commit them whenever dashboard templates, CSS, JavaScript, 
 
 ## Packages
 
-The repository holds three packages under `packages/`, published as read-only split repositories:
+The repository holds three packages under `packages/`:
 
 | Folder                   | Composer package                   |
 |--------------------------|------------------------------------|
@@ -81,23 +81,11 @@ requests come to this repository only.
   run `scripts/sync-core-docs.sh`; the tests and CI fail when the copies drift. Links in `AGENTS.md` must work at the
   repository root and inside audit-core, so link files outside `packages/core` with absolute GitHub URLs.
 
-### Split repositories
-
-`.github/workflows/split.yml` pushes each package folder to its read-only repository: a push to `v7.x` updates the
-split repositories' `v1.x` branch, and a push to `main` updates their `main`. Each run pushes one snapshot commit, so
-the split repositories do not mirror this repository's history.
+### Package versions
 
 The split packages have their own 1.x version line. `tsitsishvili/elastic-audit` 7.x contains all three and replaces
 them at `^1.0`, and the two drivers require `tsitsishvili/audit-core` at `^1.0`. Raise that floor when a driver starts
 using a newer core API.
-
-- Release the split packages by running the "Split packages" workflow by hand on `v7.x`, from the Actions tab or with
-  `gh workflow run split.yml --ref v7.x -f version=1.0.1`. It tags `v1.0.1` in all three repositories at the branch
-  tip. A `v7.*` tag in this repository releases `tsitsishvili/elastic-audit` only.
-- Runs are queued per package, and GitHub keeps one pending run per queue, so a quick burst of pushes can cancel a
-  pending run. If a release run was cancelled, run it again.
-- One-time setup by the maintainer: create the three split repositories, add a `SPLIT_TOKEN` secret with push access to
-  them, and register the three packages on Packagist.
 
 ## Development Guidelines
 

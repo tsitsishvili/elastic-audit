@@ -162,8 +162,8 @@ php artisan elastic-audit:install
 ```
 
 The two driver packages require `tsitsishvili/audit-core`, which holds capture, redaction, the queued jobs, the
-dashboards and the MCP server. `tsitsishvili/elastic-audit` contains all three. The split packages are read-only copies
-of this repository's `packages/*` folders, on their own 1.x version line. `tsitsishvili/elastic-audit` 7.x already
+dashboards and the MCP server. `tsitsishvili/elastic-audit` contains all three. The split packages are the
+`packages/*` folders of this repository, on their own 1.x version line. `tsitsishvili/elastic-audit` 7.x already
 contains them, so don't require them next to it.
 
 The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
