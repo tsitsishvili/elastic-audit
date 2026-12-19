@@ -8,8 +8,8 @@ use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogStore;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchRetentionPruner;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
-use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class ElasticsearchActivityLogStoreTest extends TestCase

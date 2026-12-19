@@ -1,25 +1,19 @@
 {
     "name": "tsitsishvili/elastic-audit",
-    "description": "Laravel audit logging for third-party HTTP calls and model activity, stored in Elasticsearch or a database (MySQL, MariaDB, PostgreSQL, SQLite), with redaction, queued writes, dashboards, and application performance monitoring for Elasticsearch.",
+    "description": "The Elasticsearch storage driver for Elastic Audit (tsitsishvili/audit-core): HTTP and activity audit logs, index management, and application performance monitoring (metrics, traces and profiles).",
     "type": "library",
     "keywords": [
         "laravel",
         "elasticsearch",
-        "database",
-        "mysql",
-        "mariadb",
-        "postgresql",
-        "sqlite",
         "audit",
         "audit-log",
         "audit-trail",
         "logging",
-        "http-client",
-        "http-logging",
-        "activity-log",
-        "observability",
-        "guzzle",
-        "redaction"
+        "apm",
+        "metrics",
+        "traces",
+        "profiling",
+        "observability"
     ],
     "license": "MIT",
     "authors": [
@@ -35,12 +29,8 @@
         "elasticsearch/elasticsearch": "^8.5 || ^9.0",
         "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
         "guzzlehttp/promises": "^2.0 || ^3.0",
-        "psr/http-message": "^1.1 || ^2.0"
-    },
-    "replace": {
-        "tsitsishvili/audit-core": "^1.0",
-        "tsitsishvili/audit-elasticsearch": "^1.0",
-        "tsitsishvili/audit-database": "^1.0"
+        "psr/http-message": "^1.1 || ^2.0",
+        "tsitsishvili/audit-core": "^1.1"
     },
     "require-dev": {
         "larastan/larastan": "^3.10",
@@ -56,11 +46,7 @@
     },
     "autoload": {
         "psr-4": {
-            "Tsitsishvili\\ElasticAudit\\": [
-                "packages/core/src/",
-                "packages/elasticsearch/src/",
-                "packages/database/src/"
-            ]
+            "Tsitsishvili\\ElasticAudit\\": "src/"
         }
     },
     "autoload-dev": {
@@ -71,14 +57,8 @@
     "extra": {
         "laravel": {
             "providers": [
-                "Tsitsishvili\\ElasticAudit\\ElasticAuditServiceProvider",
-                "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider",
-                "Tsitsishvili\\ElasticAudit\\Database\\DatabaseServiceProvider"
-            ],
-            "aliases": {
-                "HttpLog": "Tsitsishvili\\ElasticAudit\\Facades\\HttpLog",
-                "ActivityLog": "Tsitsishvili\\ElasticAudit\\Facades\\ActivityLog"
-            }
+                "Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\ElasticsearchServiceProvider"
+            ]
         }
     },
     "scripts": {
@@ -87,7 +67,7 @@
         "format:test": "pint --test",
         "test": "phpunit"
     },
-    "minimum-stability": "stable",
+    "minimum-stability": "dev",
     "prefer-stable": true,
     "config": {
         "allow-plugins": {

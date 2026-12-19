@@ -4,28 +4,13 @@ includes:
 parameters:
     level: 5
     paths:
-        - packages/core/src
-        - packages/elasticsearch/src
-        - packages/database/src
+        - src
     parallel:
         maximumNumberOfProcesses: 1
     tmpDir: .cache/phpstan
     viewDirectories:
-        - packages/core/resources/views
-        - packages/elasticsearch/resources/views
+        - vendor/tsitsishvili/audit-core/resources/views
     ignoreErrors:
-        # method_exists guards Laravel 12.0-12.14, which lack Env::writeVariables.
-        -
-            identifier: function.alreadyNarrowedType
-            path: packages/core/src/Support/EnvironmentFile.php
-        -
-            message: '#Parameter \#1 \$view of function view expects view-string\|null, string given#'
-            paths:
-                - packages/core/src/Http/Controllers/*
-                - packages/elasticsearch/src/Http/Controllers/*
-        -
-            identifier: trait.unused
-            path: packages/core/src/Traits/ActivityLoggable.php
         -
             identifier: method.notFound
-            path: packages/elasticsearch/src/Services/Elasticsearch/LogElasticsearchClient.php
+            path: src/Services/Elasticsearch/LogElasticsearchClient.php

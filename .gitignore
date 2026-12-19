@@ -2,11 +2,12 @@
 /node_modules/
 /docs
 
-# Generated dashboard assets are intentionally committed for Composer consumers.
-!/packages/core/public/vendor/elastic-audit/
-
 # Composer lock files are usually not committed for reusable libraries.
 /composer.lock
+
+# Local install against the sibling audit-core checkout (path repository, never committed).
+/composer.local.json
+/composer.local.lock
 
 # Environment and local config
 .env

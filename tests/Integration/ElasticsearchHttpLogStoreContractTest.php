@@ -7,8 +7,9 @@ namespace Tsitsishvili\ElasticAudit\Tests\Integration;
 use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
-use Tsitsishvili\ElasticAudit\Tests\Contracts\HttpLogStoreContractTest;
+use Tsitsishvili\ElasticAudit\Testing\Contracts\HttpLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Tests\Integration\Concerns\UsesElasticsearchContractIndex;
 
 #[Group('integration')]
@@ -30,6 +31,11 @@ final class ElasticsearchHttpLogStoreContractTest extends HttpLogStoreContractTe
         } finally {
             parent::tearDown();
         }
+    }
+
+    protected static function driverProviders(): array
+    {
+        return [ElasticsearchServiceProvider::class];
     }
 
     protected function store(): HttpLogStore

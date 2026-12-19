@@ -1,9 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
-# Compiled dashboard bundles are committed for Composer consumers.
-/packages/core/public/vendor/elastic-audit/** linguist-generated=true
-
 # Keep development-only files out of Composer dist archives.
 # Directory entries and descendants are listed because Composer filters them independently.
 /.DS_Store             export-ignore
@@ -57,13 +54,3 @@
 /CODING_STANDARDS.md   export-ignore
 Thumbs.db               export-ignore
 *.log                   export-ignore
-
-# Consumers use the committed dashboard bundles, not the frontend toolchain.
-/package.json        export-ignore
-/package-lock.json   export-ignore
-/postcss.config.js   export-ignore
-/vite.config.js      export-ignore
-/packages/core/resources/css       export-ignore
-/packages/core/resources/css/**    export-ignore
-/packages/core/resources/js        export-ignore
-/packages/core/resources/js/**     export-ignore

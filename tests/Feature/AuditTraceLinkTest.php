@@ -19,9 +19,9 @@ use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
 use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
 use Tsitsishvili\ElasticAudit\Support\TraceContext;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class AuditTraceLinkTest extends TestCase
@@ -49,42 +49,6 @@ class AuditTraceLinkTest extends TestCase
 
         $this->assertSame($trace->traceId, $data->traceId);
         $this->assertSame($trace->spanId, $data->spanId);
-    }
-
-    public function test_audit_data_has_no_trace_when_metrics_are_disabled(): void
-    {
-        config(['elastic_audit_metrics.enabled' => false]);
-
-        $this->assertNull($this->httpLogData()->traceId);
-        $this->assertNull(ActivityLogData::make('order.updated', ActivityLogContext::forActor(
-            actorType: 'user',
-            actorId: 1,
-            entityType: 'order',
-            entityId: '1',
-        ))->traceId);
-    }
-
-    public function test_http_log_timestamp_has_milliseconds(): void
-    {
-        $this->assertMatchesRegularExpression(
-            '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/',
-            $this->httpLogData()->timestamp,
-        );
-    }
-
-    public function test_activity_log_timestamp_has_milliseconds(): void
-    {
-        $data = ActivityLogData::make('order.updated', ActivityLogContext::forActor(
-            actorType: 'user',
-            actorId: 1,
-            entityType: 'order',
-            entityId: '1',
-        ));
-
-        $this->assertMatchesRegularExpression(
-            '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/',
-            $data->timestamp,
-        );
     }
 
     #[DefineEnvironment('enableMetrics')]

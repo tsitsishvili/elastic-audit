@@ -7,8 +7,8 @@ namespace Tsitsishvili\ElasticAudit\Tests\Unit\Records;
 use PHPUnit\Framework\TestCase;
 use Tsitsishvili\ElasticAudit\Records\ActivityLogRecord;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
-use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 
 class ActivityLogRecordTest extends TestCase
 {

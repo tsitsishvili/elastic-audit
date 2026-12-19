@@ -5,50 +5,18 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Unit;
 
 use Illuminate\Queue\NullQueue;
-use Illuminate\Support\Facades\Event;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogContext;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ExecutionOrigin;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ProfileData;
-use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
-use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
-use Tsitsishvili\ElasticAudit\Events\AuditOperationFailed;
-use Tsitsishvili\ElasticAudit\Facades\ActivityLog;
-use Tsitsishvili\ElasticAudit\Jobs\LogActivityBatchJob;
-use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
-use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestBatchJob;
-use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogProfileJob;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class QueuedJobEncryptionTest extends TestCase
 {
     public function test_every_queued_job_payload_is_encrypted(): void
     {
-        $activity = ActivityLogData::make(
-            action: 'order.created',
-            context: ActivityLogContext::forActor(actorType: 'user', actorId: 1, entityType: 'order', entityId: '1'),
-        );
-        $empty = new RedactedHttpPayload([], null, null, null, false);
-        $http  = HttpLogData::make(
-            provider: TestProvider::Delivery,
-            eventType: TestEventType::DeliveryOrderCreate,
-            direction: HttpDirection::Outgoing,
-            httpMethod: 'POST',
-            httpUrl: 'https://delivery.example/orders',
-            latencyMs: 50,
-            context: HttpLogContext::forEntity(entityType: TestEntityType::Order, entityId: '1'),
-            request: $empty,
-            response: $empty,
-        );
         $metric = MetricData::make(
             type: MetricData::TYPE_DB_QUERY,
             name: 'select mysql',
@@ -76,10 +44,6 @@ class QueuedJobEncryptionTest extends TestCase
         );
 
         $jobs = [
-            new LogActivityJob($activity),
-            new LogActivityBatchJob([$activity]),
-            new LogHttpRequestJob($http),
-            new LogHttpRequestBatchJob([$http]),
             new LogMetricBatchJob([$metric]),
             new LogProfileJob($profile),
         ];
@@ -90,23 +54,6 @@ class QueuedJobEncryptionTest extends TestCase
             $this->assertStringStartsNotWith('O:', $command, $job::class.' is queued in clear text');
             $this->assertInstanceOf($job::class, unserialize($this->app['encrypter']->decrypt($command)));
         }
-    }
-
-    public function test_capture_without_an_app_key_drops_the_event_and_reports_it(): void
-    {
-        config(['app.key' => '', 'activity_logs.enabled' => true]);
-        $this->app->forgetInstance('encrypter');
-        Event::fake([AuditOperationFailed::class]);
-
-        ActivityLog::record(
-            action: 'order.created',
-            context: ActivityLogContext::forActor(actorType: 'user', actorId: 1, entityType: 'order', entityId: '1'),
-        );
-
-        Event::assertDispatched(
-            AuditOperationFailed::class,
-            fn (AuditOperationFailed $event): bool => $event->stage === AuditOperationFailed::STAGE_CAPTURE,
-        );
     }
 
     /** The command a real queue driver would store for a job, without a queue backend. */

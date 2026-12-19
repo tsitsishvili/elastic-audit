@@ -21,9 +21,9 @@ use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInter
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\MetricsIndexer;
 use Tsitsishvili\ElasticAudit\Services\ProfileIndexer;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 #[Group('integration')]

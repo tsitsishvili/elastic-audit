@@ -9,10 +9,10 @@ use RuntimeException;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\InMemoryHttpLogStore;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
-use Tsitsishvili\ElasticAudit\Tests\Support\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 final class TraceExplorerTest extends TestCase
