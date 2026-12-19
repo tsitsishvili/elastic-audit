@@ -12,6 +12,8 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -87,6 +90,75 @@ class MetricsInstrumentationTest extends TestCase
                 && $query->traceId === $root->traceId
                 && $query->parentSpanId === $root->spanId;
         });
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, string}> */
+    public static function mysqlSqlModes(): array
+    {
+        return [
+            'modes with NO_BACKSLASH_ESCAPES' => [
+                ['modes' => ['STRICT_TRANS_TABLES', 'NO_BACKSLASH_ESCAPES']],
+                "update files set path = 'C:\\' where token = 'sk_live_secret'",
+                'update files set path = ? where token = ?',
+            ],
+            // Laravel joins the entries with commas, so one entry may carry several modes.
+            'NO_BACKSLASH_ESCAPES inside a comma-joined entry' => [
+                ['modes' => ['STRICT_TRANS_TABLES, no_backslash_escapes']],
+                "update files set path = 'C:\\' where token = 'sk_live_secret'",
+                'update files set path = ? where token = ?',
+            ],
+            'a combination mode, unknown' => [
+                ['modes' => ['ORACLE']],
+                "select 'it\\'s' as note",
+                'select',
+            ],
+            'modes without it' => [
+                ['modes' => ['STRICT_TRANS_TABLES']],
+                "select 'it\\'s' as note",
+                'select ? as note',
+            ],
+            'the strict modes Laravel sets' => [
+                ['strict' => true],
+                "select 'it\\'s' as note",
+                'select ? as note',
+            ],
+            'the server default, unknown' => [
+                [],
+                "select 'it\\'s' as note",
+                'select',
+            ],
+        ];
+    }
+
+    /** @param array<string, mixed> $config */
+    #[DataProvider('mysqlSqlModes')]
+    public function test_query_literals_are_read_with_the_backslash_escaping_of_the_connections_sql_mode(
+        array $config,
+        string $sql,
+        string $statement,
+    ): void {
+        Bus::fake();
+        $connection = new MySqlConnection(
+            static fn () => throw new RuntimeException('Not connected.'),
+            'app',
+            '',
+            ['driver' => 'mysql', 'name' => 'reporting', ...$config],
+        );
+
+        Event::dispatch(new QueryExecuted($sql, [], 1.0, $connection));
+        $this->app->terminate();
+
+        $statements = [];
+        Bus::assertDispatched(LogMetricBatchJob::class, static function (LogMetricBatchJob $job) use (&$statements): bool {
+            foreach ($job->items as $metric) {
+                if ($metric->type === MetricData::TYPE_DB_QUERY) {
+                    $statements[] = $metric->db['statement'] ?? null;
+                }
+            }
+
+            return true;
+        });
+        $this->assertSame([$statement], $statements);
     }
 
     public function test_w3c_context_is_continued_and_propagated_to_outgoing_http(): void

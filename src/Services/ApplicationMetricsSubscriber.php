@@ -19,6 +19,7 @@ use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Http\Client\Events\ConnectionFailed;
@@ -171,13 +172,15 @@ final class ApplicationMetricsSubscriber
         }
 
         try {
-            $driver = (string) $event->connection->getDriverName();
+            $driver           = (string) $event->connection->getDriverName();
+            $backslashEscapes = $this->backslashEscapes($event->connection);
         } catch (Throwable) {
-            $driver = 'unknown';
+            $driver           = 'unknown';
+            $backslashEscapes = null;
         }
 
         $maxBytes      = max(1, (int) config('elastic_audit_metrics.capture.queries.max_statement_bytes', 4096));
-        $fullStatement = $this->sql->normalize((string) $event->sql, 1_048_576, $driver);
+        $fullStatement = $this->sql->normalize((string) $event->sql, 1_048_576, $driver, $backslashEscapes);
         $statement     = mb_strcut($fullStatement, 0, $maxBytes, 'UTF-8');
         $operation     = $this->sql->operation($fullStatement);
         $include       = (bool) config('elastic_audit_metrics.capture.queries.include_statement', true);
@@ -736,6 +739,37 @@ final class ApplicationMetricsSubscriber
             : 'scheduled.task';
 
         return [$name, hash('sha256', $raw)];
+    }
+
+    /**
+     * Whether a MySQL connection's sql_mode lets a backslash escape inside a literal, or null
+     * when the server's default sql_mode decides. Laravel sets the session's sql_mode to the
+     * configured modes or, when only strict is configured, to its own list, which never has
+     * NO_BACKSLASH_ESCAPES. The normalizer ignores the answer for other drivers.
+     */
+    private function backslashEscapes(Connection $connection): ?bool
+    {
+        $modes = $connection->getConfig('modes');
+
+        if (is_array($modes)) {
+            // Laravel joins the entries with commas, so one entry may hold several modes.
+            $modes = array_map(
+                static fn (string $mode): string => strtoupper(trim($mode)),
+                explode(',', implode(',', array_filter($modes, is_string(...)))),
+            );
+
+            if (in_array('NO_BACKSLASH_ESCAPES', $modes, true)) {
+                return false;
+            }
+
+            // What these older combination modes expand to depends on the server, so they are
+            // left to the normalizer's check that both readings agree.
+            $combinations = ['DB2', 'MAXDB', 'MSSQL', 'MYSQL323', 'MYSQL40', 'ORACLE', 'POSTGRESQL'];
+
+            return array_intersect($modes, $combinations) === [] ? true : null;
+        }
+
+        return $connection->getConfig('strict') === null ? null : true;
     }
 
     private function excludedHost(string $url): bool

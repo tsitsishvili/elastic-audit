@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Captured query statements no longer show a literal's contents on a MySQL connection with `NO_BACKSLASH_ESCAPES` in its
+  `sql_mode` or a PostgreSQL server with `standard_conforming_strings` off. Capture reads a MySQL connection's `modes`
+  (or `strict`, for which Laravel sets its own modes) to tell whether a backslash escapes. When that stays unknown
+  (neither is configured, or a combination mode such as `ORACLE` is, and always on PostgreSQL) and a backslash before a
+  quote makes the two readings differ, or when a quote or block comment never closes under the reading used, the
+  statement keeps only its leading keyword, and its fingerprint is taken from that keyword. A backslash no longer
+  escapes the closing backtick of an identifier.
+
 ## [6.1.2] - 2026-12-19
 
 This patch release fixes the MCP route in applications without an `api` auth guard. No default of the audit logs,
