@@ -160,14 +160,14 @@ final class TimeBuckets
             $local = $timestamp + $zone->getOffset(new DateTimeImmutable('@'.$timestamp));
             $start = $timestamp - (($local % self::HOUR) + self::HOUR) % self::HOUR;
 
-            $transitions = $start < $timestamp ? self::transitions($zone, $start + 1, $timestamp) : [];
+            $changes = ClockChanges::between($zone, $start, $timestamp);
 
-            if (count($transitions) <= 1) {
+            if ($changes === []) {
                 return $start;
             }
 
             // The clocks changed after the hour began on today's offset, so the hour is the one from before the change.
-            $timestamp = $transitions[array_key_last($transitions)]['ts'] - 1;
+            $timestamp = $changes[array_key_last($changes)]['ts'] - 1;
         }
     }
 
@@ -176,23 +176,12 @@ final class TimeBuckets
         $local = self::local($timestamp, $zone);
 
         // With the clocks unchanged for two days, the day began at midnight on the current offset.
-        if (count(self::transitions($zone, $timestamp - 2 * self::DAY, $timestamp)) <= 1) {
+        if (ClockChanges::between($zone, $timestamp - 2 * self::DAY, $timestamp) === []) {
             return $timestamp - ((int) $local->format('G') * self::HOUR + (int) $local->format('i') * 60 + (int) $local->format('s'));
         }
 
         // Otherwise midnight may be repeated or skipped: read it as java.time does.
         return FilterRange::instant($local->format('Y-m-d').' 00:00:00.000000', $zone)->getTimestamp();
-    }
-
-    /**
-     * The state of the clocks at $from, then each change of them up to and including $to. A zone that is a fixed
-     * offset has none: PHP returns false for it.
-     *
-     * @return list<array{ts: int, time: string, offset: int, isdst: bool, abbr: string}>
-     */
-    private static function transitions(DateTimeZone $zone, int $from, int $to): array
-    {
-        return $zone->getTransitions($from, $to) ?: [];
     }
 
     private static function local(int $timestamp, DateTimeZone $zone): DateTimeImmutable

@@ -190,10 +190,11 @@ final class OverviewBuckets
      */
     private function ensureQuarterHourOffsets(int $first, int $last): void
     {
-        // The offset at $first, then each change of it up to $last. A zone that is a fixed offset has no changes, and
-        // PHP returns false for it.
-        $offsets = array_column($this->zone->getTransitions($first, $last) ?: [], 'offset')
-            ?: [$this->zone->getOffset(new DateTimeImmutable('@'.$first))];
+        // The offset at $first, then each one the clocks change to up to and including $last.
+        $offsets = [
+            $this->zone->getOffset(new DateTimeImmutable('@'.$first)),
+            ...array_column(ClockChanges::between($this->zone, $first, $last), 'offset'),
+        ];
 
         foreach ($offsets as $offset) {
             if ($offset % self::SLOT_SECONDS !== 0) {
