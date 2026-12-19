@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Support;
 
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 
 final class ElasticsearchRetentionPruner
@@ -93,6 +95,52 @@ final class ElasticsearchRetentionPruner
         } while (true);
 
         return array_values($values);
+    }
+
+    /**
+     * Deletes every document older than its own retention_days, one retention value at a time.
+     *
+     * @param  string  $logPrefix  Names the calling store in the log lines.
+     * @return int The number of documents deleted.
+     */
+    public function pruneExpired(string $readAlias, string $logPrefix): int
+    {
+        try {
+            $retentionValues = $this->retentionDays($readAlias);
+        } catch (Throwable $e) {
+            Log::error($logPrefix.': failed to fetch retention_days buckets', [
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+
+        $total = 0;
+
+        foreach ($retentionValues as $days) {
+            $cutoff = now()->subDays($days)->toIso8601ZuluString();
+
+            try {
+                $deleted = $this->deleteExpired($readAlias, $days, $cutoff);
+            } catch (Throwable $e) {
+                Log::error($logPrefix.': delete_by_query failed', [
+                    'retention_days' => $days,
+                    'error'          => $e->getMessage(),
+                ]);
+
+                throw $e;
+            }
+
+            Log::info($logPrefix.': pruned documents', [
+                'retention_days' => $days,
+                'older_than'     => $cutoff,
+                'deleted'        => $deleted,
+            ]);
+
+            $total += $deleted;
+        }
+
+        return $total;
     }
 
     public function deleteExpired(string $alias, int $days, string $cutoff): int

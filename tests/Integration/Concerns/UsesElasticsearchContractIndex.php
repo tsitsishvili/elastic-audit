@@ -10,9 +10,12 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
+use Tsitsishvili\ElasticAudit\Dashboard\MetricsDashboardQuery;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
+use Tsitsishvili\ElasticAudit\Services\MetricsIndexer;
+use Tsitsishvili\ElasticAudit\Services\ProfileIndexer;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchIndexTemplate;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
@@ -30,7 +33,7 @@ trait UsesElasticsearchContractIndex
     private string $readAlias = '';
 
     /**
-     * @param  string  $subsystem  The config key: http_logs or activity_logs.
+     * @param  string  $subsystem  The config key: http_logs, activity_logs, elastic_audit_metrics or elastic_audit_metrics.profiles.
      */
     private function setUpElasticsearchIndex(string $subsystem, string $createIndexCommand): void
     {
@@ -50,11 +53,16 @@ trait UsesElasticsearchContractIndex
             'scheme' => $url['scheme'] ?? 'http',
         ];
 
-        $this->readAlias = 'elastic_audit_contract_'.strtolower((string) Str::ulid())."_{$subsystem}";
+        $this->readAlias = 'elastic_audit_contract_'.strtolower((string) Str::ulid()).'_'.str_replace('.', '_', $subsystem);
+
+        // A nested key (the profiles) has no store switch of its own, and its `driver` is the profiler extension.
+        $switch = str_contains($subsystem, '.') ? [] : [
+            "{$subsystem}.enabled" => true,
+            "{$subsystem}.driver"  => 'elasticsearch',
+        ];
 
         config([
-            "{$subsystem}.enabled"                  => true,
-            "{$subsystem}.driver"                   => 'elasticsearch',
+            ...$switch,
             "{$subsystem}.index_alias"              => $this->readAlias,
             "{$subsystem}.index_alias_write"        => "{$this->readAlias}_write",
             'log_elasticsearch.hosts'               => [$host],
@@ -73,6 +81,9 @@ trait UsesElasticsearchContractIndex
             HttpLogDashboardQuery::class,
             ActivityLogIndexer::class,
             ActivityDashboardQuery::class,
+            MetricsIndexer::class,
+            ProfileIndexer::class,
+            MetricsDashboardQuery::class,
         ] as $abstract) {
             $this->app->forgetInstance($abstract);
         }

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Services\Elasticsearch;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Log;
-use Throwable;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
@@ -102,44 +100,7 @@ final class ElasticsearchActivityLogStore implements ActivityLogStore
 
     public function prune(): int
     {
-        $prefix = class_basename(self::class);
-
-        try {
-            $retentionValues = $this->pruner->retentionDays($this->readAlias);
-        } catch (Throwable $e) {
-            Log::error($prefix.': failed to fetch retention_days buckets', [
-                'error' => $e->getMessage(),
-            ]);
-
-            throw $e;
-        }
-
-        $total = 0;
-
-        foreach ($retentionValues as $days) {
-            $cutoff = now()->subDays($days)->toIso8601ZuluString();
-
-            try {
-                $deleted = $this->pruner->deleteExpired($this->readAlias, $days, $cutoff);
-            } catch (Throwable $e) {
-                Log::error($prefix.': delete_by_query failed', [
-                    'retention_days' => $days,
-                    'error'          => $e->getMessage(),
-                ]);
-
-                throw $e;
-            }
-
-            Log::info($prefix.': pruned documents', [
-                'retention_days' => $days,
-                'older_than'     => $cutoff,
-                'deleted'        => $deleted,
-            ]);
-
-            $total += $deleted;
-        }
-
-        return $total;
+        return $this->pruner->pruneExpired($this->readAlias, class_basename(self::class));
     }
 
     /**

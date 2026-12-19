@@ -219,6 +219,18 @@ class ElasticsearchServiceProvider extends ServiceProvider
                 new ElasticsearchRetentionPruner($app->make(LogElasticsearchClientInterface::class)),
                 $app['config']['activity_logs']['index_alias'],
             ));
+            $stores->extend(AuditStores::METRICS, 'elasticsearch', fn (Container $app) => new ElasticsearchMetricsStore(
+                $app->make(MetricsIndexer::class),
+                $app->make(MetricsDashboardQuery::class),
+                new ElasticsearchRetentionPruner($app->make(LogElasticsearchClientInterface::class)),
+                $app['config']['elastic_audit_metrics']['index_alias'],
+            ));
+            $stores->extend(AuditStores::PROFILES, 'elasticsearch', fn (Container $app) => new ElasticsearchProfileStore(
+                $app->make(ProfileIndexer::class),
+                $app->make(MetricsDashboardQuery::class),
+                new ElasticsearchRetentionPruner($app->make(LogElasticsearchClientInterface::class)),
+                $app['config']['elastic_audit_metrics']['profiles']['index_alias'],
+            ));
         });
     }
 
