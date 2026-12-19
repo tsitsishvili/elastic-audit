@@ -155,15 +155,16 @@ Require the package for the storage you want, then run the installer:
 
 ```bash
 composer require tsitsishvili/elastic-audit:^7.0       # everything: both drivers and performance monitoring
-composer require tsitsishvili/audit-elasticsearch:^7.0 # Elasticsearch driver and performance monitoring
-composer require tsitsishvili/audit-database:^7.0      # database driver only, without the Elasticsearch client
+composer require tsitsishvili/audit-elasticsearch:^1.0 # Elasticsearch driver and performance monitoring
+composer require tsitsishvili/audit-database:^1.0      # database driver only, without the Elasticsearch client
 
 php artisan elastic-audit:install
 ```
 
 The two driver packages require `tsitsishvili/audit-core`, which holds capture, redaction, the queued jobs, the
 dashboards and the MCP server. `tsitsishvili/elastic-audit` contains all three. The split packages are read-only copies
-of this repository's `packages/*` folders and share its version numbers.
+of this repository's `packages/*` folders, on their own 1.x version line. `tsitsishvili/elastic-audit` 7.x already
+contains them, so don't require them next to it.
 
 The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
 already on. Metrics and profiles are offered only when the Elasticsearch driver is installed. Skip the checklist with
@@ -296,7 +297,7 @@ packages.
 > Discovery requires the package that ships the resources to be a direct entry in the application's `composer.json`:
 > `tsitsishvili/elastic-audit`, or `tsitsishvili/audit-core` with the split packages. Boost does not scan transitive
 > dependencies, so an application that requires only `tsitsishvili/audit-database` or
-> `tsitsishvili/audit-elasticsearch` also needs `composer require tsitsishvili/audit-core:^7.0`.
+> `tsitsishvili/audit-elasticsearch` also needs `composer require tsitsishvili/audit-core:^1.0`.
 
 ### Without Laravel Boost
 
@@ -348,4 +349,5 @@ avoid `dev-main` in production:
 ```
 
 `tsitsishvili/audit-core`, `tsitsishvili/audit-elasticsearch` and `tsitsishvili/audit-database` are released together
-with the same version numbers. Breaking changes and the steps they need are in the [Upgrade Guide](UPGRADE.md).
+on their own 1.x version line, and `tsitsishvili/elastic-audit` 7.x contains them. Breaking changes and the steps they
+need are in the [Upgrade Guide](UPGRADE.md).

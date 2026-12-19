@@ -55,6 +55,23 @@ class PackageBoundaryTest extends TestCase
         }
     }
 
+    /** tsitsishvili/elastic-audit 7.x contains the split packages, which have their own 1.x version line. */
+    public function test_the_split_packages_have_their_own_1x_version_line(): void
+    {
+        $root = json_decode((string) file_get_contents(self::ROOT.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            ['tsitsishvili/audit-core' => '^1.0', 'tsitsishvili/audit-elasticsearch' => '^1.0', 'tsitsishvili/audit-database' => '^1.0'],
+            $root['replace'] ?? null,
+        );
+
+        foreach (['elasticsearch', 'database'] as $package) {
+            $composer = json_decode((string) file_get_contents(self::ROOT."/packages/{$package}/composer.json"), true, flags: JSON_THROW_ON_ERROR);
+
+            $this->assertMatchesRegularExpression('/^\^1\.\d+$/', $composer['require']['tsitsishvili/audit-core'] ?? '', "packages/{$package}/composer.json");
+        }
+    }
+
     public function test_the_scanner_finds_imports_of_watched_classes(): void
     {
         $watched = ['Tsitsishvili\\ElasticAudit\\Services\\Elasticsearch\\Client' => true];

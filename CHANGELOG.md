@@ -36,10 +36,11 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
 - `config/audit_database.php`: `connection` (`AUDIT_DB_CONNECTION`, the default connection when unset) and the table
   names `tables.http_logs` (`audit_http_logs`) and `tables.activity_logs` (`audit_activity_logs`). Publish tags
   `elastic-audit-database` (config and migrations), `audit-database-config` and `audit-database-migrations`.
-- Split packages, released with the same version numbers: `tsitsishvili/audit-core` (capture, redaction, queued jobs,
-  dashboards, MCP server, installer and health command), `tsitsishvili/audit-elasticsearch` (the Elasticsearch driver,
-  index management and performance monitoring) and `tsitsishvili/audit-database` (the database driver, without the
-  Elasticsearch client). `tsitsishvili/elastic-audit` contains all three. Every class keeps its name and namespace.
+- Split packages with their own 1.x version line, starting at 1.0.0: `tsitsishvili/audit-core` (capture, redaction,
+  queued jobs, dashboards, MCP server, installer and health command), `tsitsishvili/audit-elasticsearch` (the
+  Elasticsearch driver, index management and performance monitoring) and `tsitsishvili/audit-database` (the database
+  driver, without the Elasticsearch client). `tsitsishvili/elastic-audit` 7.x contains all three and replaces them at
+  `^1.0`. Every class keeps its name and namespace.
 - `elastic-audit:install` asks where HTTP logs and activity logs should be stored when both drivers are installed, and
   takes `--http-driver=` and `--activity-driver=`. A non-interactive re-run keeps the configured driver. For the
   database it publishes the config and migrations, never twice, and asks before running `php artisan migrate`; a

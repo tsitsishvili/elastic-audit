@@ -83,13 +83,19 @@ requests come to this repository only.
 
 ### Split repositories
 
-`.github/workflows/split.yml` pushes each package folder to its read-only repository on every push to `v7.x` and on
-every `v*` tag. Each run pushes one snapshot commit, so the split repositories do not mirror this repository's history.
+`.github/workflows/split.yml` pushes each package folder to its read-only repository: a push to `v7.x` updates the
+split repositories' `v1.x` branch, and a push to `main` updates their `main`. Each run pushes one snapshot commit, so
+the split repositories do not mirror this repository's history.
 
-- Tag only the tip of `v7.x`. A tag run also pushes the tagged content to each split repository's `v7.x` branch, so
-  tagging an older commit rewinds it.
-- Runs are queued per package, and GitHub keeps one pending run per queue, so a quick burst of pushes can skip a run.
-  If the run for a tag was skipped, re-run it from the Actions tab.
+The split packages have their own 1.x version line. `tsitsishvili/elastic-audit` 7.x contains all three and replaces
+them at `^1.0`, and the two drivers require `tsitsishvili/audit-core` at `^1.0`. Raise that floor when a driver starts
+using a newer core API.
+
+- Release the split packages by running the "Split packages" workflow by hand on `v7.x`, from the Actions tab or with
+  `gh workflow run split.yml --ref v7.x -f version=1.0.1`. It tags `v1.0.1` in all three repositories at the branch
+  tip. A `v7.*` tag in this repository releases `tsitsishvili/elastic-audit` only.
+- Runs are queued per package, and GitHub keeps one pending run per queue, so a quick burst of pushes can cancel a
+  pending run. If a release run was cancelled, run it again.
 - One-time setup by the maintainer: create the three split repositories, add a `SPLIT_TOKEN` secret with push access to
   them, and register the three packages on Packagist.
 

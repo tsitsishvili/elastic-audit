@@ -38,9 +38,9 @@
         "psr/http-message": "^1.1 || ^2.0"
     },
     "replace": {
-        "tsitsishvili/audit-core": "self.version",
-        "tsitsishvili/audit-elasticsearch": "self.version",
-        "tsitsishvili/audit-database": "self.version"
+        "tsitsishvili/audit-core": "^1.0",
+        "tsitsishvili/audit-elasticsearch": "^1.0",
+        "tsitsishvili/audit-database": "^1.0"
     },
     "require-dev": {
         "larastan/larastan": "^3.10",

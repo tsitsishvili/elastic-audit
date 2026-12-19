@@ -23,7 +23,7 @@
     ],
     "require": {
         "php": "^8.2",
-        "tsitsishvili/audit-core": "self.version"
+        "tsitsishvili/audit-core": "^1.0"
     },
     "autoload": {
         "psr-4": {

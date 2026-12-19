@@ -23,7 +23,7 @@
     ],
     "require": {
         "php": "^8.2",
-        "tsitsishvili/audit-core": "self.version",
+        "tsitsishvili/audit-core": "^1.0",
         "elasticsearch/elasticsearch": "^8.5 || ^9.0",
         "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1"
     },

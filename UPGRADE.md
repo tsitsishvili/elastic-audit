@@ -103,7 +103,8 @@ Elasticsearch.
 and needs the Elasticsearch driver and its connection whichever driver the logs use.
 
 An application that stores both subsystems in a database and does not use performance monitoring can replace
-`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database`, which leaves out the Elasticsearch client. The
+`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.0`, which leaves out the Elasticsearch client (the
+split packages have their own 1.x version line). The
 Elasticsearch commands (`*:create-index`, `*:rollover`, `elastic-audit:lifecycle-policy`) go with it, so remove them
 from deploy scripts first. With Laravel Boost, also require `tsitsishvili/audit-core`, which now ships the agent
 resources.

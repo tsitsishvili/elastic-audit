@@ -93,9 +93,12 @@ Install the stable v7 release from Packagist. Pick the package for the storage y
 
 ```bash
 composer require tsitsishvili/elastic-audit:^7.0       # both drivers and performance monitoring
-composer require tsitsishvili/audit-elasticsearch:^7.0 # Elasticsearch driver and performance monitoring
-composer require tsitsishvili/audit-database:^7.0      # database driver, without the Elasticsearch client
+composer require tsitsishvili/audit-elasticsearch:^1.0 # Elasticsearch driver and performance monitoring
+composer require tsitsishvili/audit-database:^1.0      # database driver, without the Elasticsearch client
 ```
+
+The split packages (`audit-elasticsearch`, `audit-database` and the `audit-core` they require) have their own 1.x
+version line. `tsitsishvili/elastic-audit` 7.x contains all three, so don't require them next to it.
 
 Laravel auto-discovers the package service providers. `php artisan elastic-audit:install` sets up the chosen features
 and storage; see the [README](README.md#quick-start).
