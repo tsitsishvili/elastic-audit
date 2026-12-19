@@ -9,7 +9,6 @@ use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Tsitsishvili\ElasticAudit\Console\CreateActivityLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateHttpLogIndexCommand;
@@ -22,17 +21,14 @@ use Tsitsishvili\ElasticAudit\Console\RolloverActivityLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverHttpLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverProfilesIndexCommand;
-use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\HttpLogDashboardQuery;
 use Tsitsishvili\ElasticAudit\Dashboard\MetricsDashboardQuery;
-use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\MetricsIndexer;
 use Tsitsishvili\ElasticAudit\Services\ProfileIndexer;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
-use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchRetentionPruner;
 
 /**
@@ -145,11 +141,6 @@ class ElasticsearchServiceProvider extends ServiceProvider
 
         $this->registerStores();
 
-        // Only the trace span source is the driver's: the recorder, normalizers and profiler are core's.
-        if ((bool) $this->app['config']->get('elastic_audit_metrics.enabled', false)) {
-            $this->app->bind(TraceSpanSource::class, MetricsTraceSpanSource::class);
-        }
-
         $this->app->tag([ElasticsearchHealthCheck::class], 'elastic-audit.health-checks');
         $this->app->tag([ElasticsearchInstaller::class], 'elastic-audit.installers');
     }
@@ -157,7 +148,6 @@ class ElasticsearchServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureMetricsIndexNames();
-        $this->registerMetricsDashboardRoutes();
 
         if ($this->app->runningInConsole()) {
             $featurePublishes = [
@@ -261,22 +251,5 @@ class ElasticsearchServiceProvider extends ServiceProvider
                 $config->set($key, $value);
             }
         }
-    }
-
-    private function registerMetricsDashboardRoutes(): void
-    {
-        $dashboard = $this->app['config']['elastic_audit_metrics']['dashboard'] ?? [];
-
-        if (! (bool) ($dashboard['enabled'] ?? false)) {
-            return;
-        }
-
-        Route::group([
-            'prefix'     => DashboardPrefix::resolve($dashboard, 'metrics'),
-            'middleware' => array_merge((array) ($dashboard['middleware'] ?? ['web']), [AuthorizeDashboard::class]),
-            'as'         => 'elastic-audit-metrics.',
-        ], function (): void {
-            $this->loadRoutesFrom(__DIR__.'/../../../routes/metrics_dashboard.php');
-        });
     }
 }

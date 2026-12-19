@@ -78,6 +78,12 @@ final class TraceLinkTest extends TestCase
             ->assertDontSee('trace ↗');
     }
 
+    /** The Performance routes exist only when APM is available at boot. */
+    protected function defineEnvironment($app): void
+    {
+        $app['config']->set('elastic_audit_metrics.enabled', true);
+    }
+
     protected function disableMetricsDashboard($app): void
     {
         $app['config']->set('elastic_audit_metrics.dashboard.enabled', false);

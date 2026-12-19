@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Support\Facades\Route;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
+use Tsitsishvili\ElasticAudit\Http\Middleware\ApplicationMetricsMiddleware;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider;
+use Tsitsishvili\ElasticAudit\Services\MetricsStoreTraceSpanSource;
+use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 /** The Elasticsearch provider registered before the core one, as a different discovery order would. */
@@ -47,6 +53,12 @@ class ElasticsearchProviderFirstTest extends TestCase
 
         $this->assertTrue($this->app->configurationIsCached());
 
+        // config:cache loads the files without booting providers, so the cache file holds no derived
+        // names: they are null there and the booting provider fills them in on every request.
+        $cached = require $this->app->getCachedConfigPath();
+        $this->assertNull($cached['elastic_audit_metrics']['index_alias_write']);
+        $this->assertNull($cached['elastic_audit_metrics']['profiles']['index_alias_write']);
+
         $prefix = config('log_elasticsearch.index_prefix', 'app_logs');
 
         $this->assertSame("{$prefix}_metrics_write", config('elastic_audit_metrics.index_alias_write'));
@@ -54,10 +66,20 @@ class ElasticsearchProviderFirstTest extends TestCase
         $this->assertTrue(config('elastic_audit_metrics.profiles.enabled'));
     }
 
+    public function test_the_metrics_store_is_registered_before_core_decides_apm_availability(): void
+    {
+        $this->assertTrue(Apm::available());
+        $this->assertInstanceOf(MetricsStoreTraceSpanSource::class, $this->app->make(TraceSpanSource::class));
+        $this->assertContains(ApplicationMetricsMiddleware::class, $this->app->make(Kernel::class)->getGlobalMiddleware());
+        $this->assertTrue(Route::has('elastic-audit-metrics.overview'));
+    }
+
     /** Testbench does not read the cache file itself, so a cache written by config:cache is loaded here, as Laravel would. */
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
+
+        $app['config']->set('elastic_audit_metrics.enabled', true);
 
         if (is_file($cached = $app->getCachedConfigPath())) {
             $app['config']->set(require $cached);
