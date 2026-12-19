@@ -8,10 +8,38 @@ final class SqlStatementNormalizer
 {
     /**
      * Remove comments and literal values without ever substituting bindings.
+     *
+     * For the MySQL family, $backslashEscapes says whether the connection's sql_mode lets a
+     * backslash escape inside a literal (false under NO_BACKSLASH_ESCAPES), or null when that
+     * is unknown. Other drivers ignore it. A statement whose literals cannot be told apart
+     * from its SQL keeps only its leading keyword.
      */
-    public function normalize(string $sql, int $maxBytes = 4096, ?string $driver = null): string
-    {
-        $sql = $this->sanitize($sql, strtolower($driver ?? 'unknown'));
+    public function normalize(
+        string $sql,
+        int $maxBytes = 4096,
+        ?string $driver = null,
+        ?bool $backslashEscapes = null,
+    ): string {
+        $driver = strtolower($driver ?? 'unknown');
+        // Standard SQL has no backslash escapes, and MySQL drops them under NO_BACKSLASH_ESCAPES.
+        // Honouring one where the database does not would end a literal like 'C:\' late and
+        // leak the next literal.
+        $modeDependent        = in_array($driver, ['mysql', 'mariadb', 'singlestore', 'unknown'], true);
+        $escapes              = $modeDependent && ($backslashEscapes ?? true);
+        [$sanitized, $closed] = $this->sanitize($sql, $driver, $escapes);
+        $trusted              = $closed;
+        // A server setting decides: MySQL's sql_mode, when the caller does not know it, and
+        // PostgreSQL's standard_conforming_strings, which a connection's config never states.
+        $settingUnknown = ($modeDependent && $backslashEscapes === null) || $driver === 'pgsql';
+
+        if ($trusted && $settingUnknown && str_contains($sql, '\\')) {
+            // A reading counts only if the other one agrees.
+            $trusted = $this->sanitize($sql, $driver, ! $escapes) === [$sanitized, true];
+        }
+
+        // Every literal of a statement the database accepted is closed. A reading that leaves
+        // one open, or that the other reading contradicts, took some literal's contents for SQL.
+        $sql = $trusted ? $sanitized : $this->leadingKeyword($sanitized);
         $sql = preg_replace('/\s+/', ' ', trim($sql)) ?? trim($sql);
 
         return mb_strcut($sql, 0, max(1, $maxBytes), 'UTF-8');
@@ -31,15 +59,17 @@ final class SqlStatementNormalizer
         return strtolower($matches[1]);
     }
 
-    private function sanitize(string $sql, string $driver): string
+    /**
+     * @return array{string, bool} the statement without literals and comments, and whether
+     *                             every quote and block comment in it was closed
+     */
+    private function sanitize(string $sql, string $driver, bool $backslashEscapes): array
     {
         $length              = strlen($sql);
         $normalized          = '';
+        $closed              = true;
         $doubleQuotesAreData = ! in_array($driver, ['pgsql', 'oci', 'oracle'], true);
         $hashStartsComment   = in_array($driver, ['mysql', 'mariadb', 'singlestore', 'unknown'], true);
-        // Standard SQL has no backslash escapes. Honouring one where the database
-        // does not would end a literal like 'C:\' late and leak the next literal.
-        $backslashEscapes = in_array($driver, ['mysql', 'mariadb', 'singlestore', 'unknown'], true);
         // Oracle q'[...]' literals may hold unescaped single quotes.
         $alternativeQuoting = in_array($driver, ['oci', 'oracle'], true);
 
@@ -47,20 +77,24 @@ final class SqlStatementNormalizer
             $character = $sql[$offset];
 
             if ($character === "'" && $alternativeQuoting && $this->isAlternativeQuote($sql, $offset)) {
+                $end = $this->alternativeQuoteEnd($sql, $offset);
                 $normalized .= '?';
-                $offset = $this->alternativeQuoteEnd($sql, $offset);
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
 
             if ($character === "'") {
-                $normalized .= '?';
-                $offset = $this->quotedEnd(
+                $end = $this->quotedEnd(
                     $sql,
                     $offset,
                     "'",
                     $backslashEscapes || ($driver === 'pgsql' && $this->isEscapeStringPrefix($sql, $offset)),
                 );
+                $normalized .= '?';
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
@@ -69,24 +103,28 @@ final class SqlStatementNormalizer
                 $end = $this->quotedEnd($sql, $offset, '"', $doubleQuotesAreData && $backslashEscapes);
                 $normalized .= $doubleQuotesAreData
                     ? '?'
-                    : substr($sql, $offset, $end - $offset);
-                $offset = $end;
+                    : substr($sql, $offset, ($end ?? $length) - $offset);
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
 
             if ($character === '`') {
-                $end = $this->quotedEnd($sql, $offset, '`');
-                $normalized .= substr($sql, $offset, $end - $offset);
-                $offset = $end;
+                // No database escapes a backtick with a backslash, whatever its sql_mode.
+                $end = $this->quotedEnd($sql, $offset, '`', false);
+                $normalized .= substr($sql, $offset, ($end ?? $length) - $offset);
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
 
             if ($character === '[' && in_array($driver, ['sqlsrv', 'dblib'], true)) {
                 $end = $this->bracketedIdentifierEnd($sql, $offset);
-                $normalized .= substr($sql, $offset, $end - $offset);
-                $offset = $end;
+                $normalized .= substr($sql, $offset, ($end ?? $length) - $offset);
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
@@ -94,17 +132,19 @@ final class SqlStatementNormalizer
             $dollarQuoteTag = $character === '$' ? $this->dollarQuoteTag($sql, $offset) : null;
 
             if ($dollarQuoteTag !== null) {
-                $tag     = $dollarQuoteTag;
-                $closing = strpos($sql, $tag, $offset + strlen($tag));
+                $closing = strpos($sql, $dollarQuoteTag, $offset + strlen($dollarQuoteTag));
                 $normalized .= '?';
-                $offset = $closing === false ? $length : $closing + strlen($tag);
+                $closed = $closed && $closing !== false;
+                $offset = $closing === false ? $length : $closing + strlen($dollarQuoteTag);
 
                 continue;
             }
 
             if (substr($sql, $offset, 2) === '/*') {
+                $end = $this->blockCommentEnd($sql, $offset);
                 $normalized .= ' ';
-                $offset = $this->blockCommentEnd($sql, $offset);
+                $closed = $closed && $end !== null;
+                $offset = $end ?? $length;
 
                 continue;
             }
@@ -130,15 +170,18 @@ final class SqlStatementNormalizer
             $offset++;
         }
 
-        return $normalized;
+        return [$normalized, $closed];
     }
 
-    private function quotedEnd(
-        string $sql,
-        int $offset,
-        string $quote,
-        bool $backslashEscapes = true,
-    ): int {
+    /** The statement's first word, which comes before every literal however they are read. */
+    private function leadingKeyword(string $sanitized): string
+    {
+        return preg_match('/^\s*([a-z]+)/i', $sanitized, $matches) === 1 ? $matches[1] : '?';
+    }
+
+    /** The offset just past the closing quote, or null when the quote never closes. */
+    private function quotedEnd(string $sql, int $offset, string $quote, bool $backslashEscapes): ?int
+    {
         $length = strlen($sql);
 
         for ($cursor = $offset + 1; $cursor < $length; $cursor++) {
@@ -161,7 +204,7 @@ final class SqlStatementNormalizer
             return $cursor + 1;
         }
 
-        return $length;
+        return null;
     }
 
     /** PostgreSQL E'...' strings are the one place it honours backslash escapes. */
@@ -176,7 +219,7 @@ final class SqlStatementNormalizer
             && $before !== '_';
     }
 
-    private function bracketedIdentifierEnd(string $sql, int $offset): int
+    private function bracketedIdentifierEnd(string $sql, int $offset): ?int
     {
         $length = strlen($sql);
 
@@ -194,7 +237,7 @@ final class SqlStatementNormalizer
             return $cursor + 1;
         }
 
-        return $length;
+        return null;
     }
 
     /** Whether the quote at $offset opens an Oracle q'[...]' (or nq'...') literal. */
@@ -203,13 +246,13 @@ final class SqlStatementNormalizer
         return preg_match('/(?:^|[^a-z0-9_$#])n?q$/i', substr($sql, max(0, $offset - 3), min(3, $offset))) === 1;
     }
 
-    private function alternativeQuoteEnd(string $sql, int $offset): int
+    private function alternativeQuoteEnd(string $sql, int $offset): ?int
     {
         $delimiter = $sql[$offset + 1] ?? '';
         $closing   = ['[' => ']', '{' => '}', '(' => ')', '<' => '>'][$delimiter] ?? $delimiter;
         $end       = $delimiter === '' ? false : strpos($sql, $closing."'", $offset + 2);
 
-        return $end === false ? strlen($sql) : $end + 2;
+        return $end === false ? null : $end + 2;
     }
 
     private function dollarQuoteTag(string $sql, int $offset): ?string
@@ -221,7 +264,7 @@ final class SqlStatementNormalizer
         return $matches[0];
     }
 
-    private function blockCommentEnd(string $sql, int $offset): int
+    private function blockCommentEnd(string $sql, int $offset): ?int
     {
         $length = strlen($sql);
         $depth  = 1;
@@ -250,7 +293,7 @@ final class SqlStatementNormalizer
             $cursor++;
         }
 
-        return $length;
+        return null;
     }
 
     private function numberAt(string $sql, int $offset): ?string

@@ -12,6 +12,8 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -87,6 +90,75 @@ class MetricsInstrumentationTest extends TestCase
                 && $query->traceId === $root->traceId
                 && $query->parentSpanId === $root->spanId;
         });
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, string}> */
+    public static function mysqlSqlModes(): array
+    {
+        return [
+            'modes with NO_BACKSLASH_ESCAPES' => [
+                ['modes' => ['STRICT_TRANS_TABLES', 'NO_BACKSLASH_ESCAPES']],
+                "update files set path = 'C:\\' where token = 'sk_live_secret'",
+                'update files set path = ? where token = ?',
+            ],
+            // Laravel joins the entries with commas, so one entry may carry several modes.
+            'NO_BACKSLASH_ESCAPES inside a comma-joined entry' => [
+                ['modes' => ['STRICT_TRANS_TABLES, no_backslash_escapes']],
+                "update files set path = 'C:\\' where token = 'sk_live_secret'",
+                'update files set path = ? where token = ?',
+            ],
+            'a combination mode, unknown' => [
+                ['modes' => ['ORACLE']],
+                "select 'it\\'s' as note",
+                'select',
+            ],
+            'modes without it' => [
+                ['modes' => ['STRICT_TRANS_TABLES']],
+                "select 'it\\'s' as note",
+                'select ? as note',
+            ],
+            'the strict modes Laravel sets' => [
+                ['strict' => true],
+                "select 'it\\'s' as note",
+                'select ? as note',
+            ],
+            'the server default, unknown' => [
+                [],
+                "select 'it\\'s' as note",
+                'select',
+            ],
+        ];
+    }
+
+    /** @param array<string, mixed> $config */
+    #[DataProvider('mysqlSqlModes')]
+    public function test_query_literals_are_read_with_the_backslash_escaping_of_the_connections_sql_mode(
+        array $config,
+        string $sql,
+        string $statement,
+    ): void {
+        Bus::fake();
+        $connection = new MySqlConnection(
+            static fn () => throw new RuntimeException('Not connected.'),
+            'app',
+            '',
+            ['driver' => 'mysql', 'name' => 'reporting', ...$config],
+        );
+
+        Event::dispatch(new QueryExecuted($sql, [], 1.0, $connection));
+        $this->app->terminate();
+
+        $statements = [];
+        Bus::assertDispatched(LogMetricBatchJob::class, static function (LogMetricBatchJob $job) use (&$statements): bool {
+            foreach ($job->items as $metric) {
+                if ($metric->type === MetricData::TYPE_DB_QUERY) {
+                    $statements[] = $metric->db['statement'] ?? null;
+                }
+            }
+
+            return true;
+        });
+        $this->assertSame([$statement], $statements);
     }
 
     public function test_w3c_context_is_continued_and_propagated_to_outgoing_http(): void
@@ -681,6 +753,36 @@ class MetricsInstrumentationTest extends TestCase
             && $job->items[0]->outcome === MetricData::OUTCOME_FAILURE);
     }
 
+    public function test_a_scheduled_task_fingerprint_needs_the_application_key_to_reproduce(): void
+    {
+        Bus::fake();
+        $command = "curl -H 'Authorization: Bearer sk_live_secret' https://billing.example.test/sync";
+
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('a', 32))]);
+        $this->runScheduledTask($command);
+        $this->runScheduledTask($command);
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('b', 32))]);
+        $this->runScheduledTask($command);
+
+        [$first, $again, $otherKey] = $this->scheduledTaskFingerprints();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', (string) $first);
+        $this->assertSame($first, $again);
+        $this->assertNotSame($first, $otherKey);
+        // A plain hash would let anyone holding the metrics confirm a guess at the command.
+        $this->assertNotSame(hash('sha256', $command), $first);
+    }
+
+    public function test_a_scheduled_task_has_no_fingerprint_without_an_application_key(): void
+    {
+        Bus::fake();
+        config(['app.key' => '']);
+
+        $this->runScheduledTask("curl -H 'Authorization: Bearer sk_live_secret' https://billing.example.test/sync");
+
+        $this->assertSame([null], $this->scheduledTaskFingerprints());
+    }
+
     public function test_spans_recorded_after_termination_are_sent_at_once(): void
     {
         Bus::fake();
@@ -765,5 +867,24 @@ class MetricsInstrumentationTest extends TestCase
 
         $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.profiles.enabled', false);
+    }
+
+    private function runScheduledTask(string $command): void
+    {
+        $task = $this->app->make(Schedule::class)->exec($command);
+
+        Event::dispatch(new ScheduledTaskStarting($task));
+        Event::dispatch(new ScheduledTaskFinished($task, 0.1));
+    }
+
+    /** @return list<mixed> */
+    private function scheduledTaskFingerprints(): array
+    {
+        return Bus::dispatched(LogMetricBatchJob::class)
+            ->flatMap(static fn (LogMetricBatchJob $job): array => $job->items)
+            ->filter(static fn (MetricData $metric): bool => $metric->type === MetricData::TYPE_SCHEDULED_TASK)
+            ->map(static fn (MetricData $metric): mixed => $metric->scheduler['fingerprint'] ?? null)
+            ->values()
+            ->all();
     }
 }
