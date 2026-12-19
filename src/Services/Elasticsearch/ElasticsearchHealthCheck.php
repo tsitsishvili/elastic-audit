@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Services\Elasticsearch;
 
 use Throwable;
-use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\HealthCheck;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchIndexNames;
@@ -24,7 +23,6 @@ final class ElasticsearchHealthCheck implements HealthCheck
 {
     public function __construct(
         private readonly LogElasticsearchClientInterface $client,
-        private readonly FunctionProfiler $profiler,
         private readonly AuditStores $stores,
     ) {}
 
@@ -32,12 +30,13 @@ final class ElasticsearchHealthCheck implements HealthCheck
     {
         $httpOnElasticsearch     = $this->stores->driver(AuditStores::HTTP) === 'elasticsearch';
         $activityOnElasticsearch = $this->stores->driver(AuditStores::ACTIVITY) === 'elasticsearch';
+        $metricsOnElasticsearch  = $this->stores->driver(AuditStores::METRICS) === 'elasticsearch';
         $metricsEnabled          = (bool) config('elastic_audit_metrics.enabled', false);
 
         // A disabled subsystem keeping its default driver does not make the cluster required.
         $usesElasticsearch = ((bool) config('http_logs.enabled', false) && $httpOnElasticsearch)
             || ((bool) config('activity_logs.enabled', true) && $activityOnElasticsearch)
-            || $metricsEnabled;
+            || ($metricsEnabled && $metricsOnElasticsearch);
 
         if (! $usesElasticsearch && ! $all) {
             return;
@@ -83,34 +82,35 @@ final class ElasticsearchHealthCheck implements HealthCheck
             );
         }
 
-        $this->checkSubsystem(
-            $report,
-            $all,
-            'Metrics',
-            'elastic_audit_metrics',
-            $metricsEnabled,
-            (string) config('elastic_audit_metrics.index_alias'),
-            (string) config('elastic_audit_metrics.index_alias_write'),
-            (string) config('elastic_audit_metrics.queue', 'default'),
-            MetricMapping::get(),
-            'elastic-audit:metrics:rollover',
-        );
-        $this->checkMetricsCapture($report, $metricsEnabled);
+        if ($metricsOnElasticsearch || $all) {
+            $this->checkSubsystem(
+                $report,
+                $all,
+                'Metrics',
+                'elastic_audit_metrics',
+                $metricsEnabled,
+                (string) config('elastic_audit_metrics.index_alias'),
+                (string) config('elastic_audit_metrics.index_alias_write'),
+                (string) config('elastic_audit_metrics.queue', 'default'),
+                MetricMapping::get(),
+                'elastic-audit:metrics:rollover',
+            );
 
-        $profilesEnabled = $metricsEnabled && (bool) config('elastic_audit_metrics.profiles.enabled', true);
-        $this->checkSubsystem(
-            $report,
-            $all,
-            'Profiles',
-            'elastic_audit_metrics.profiles',
-            $profilesEnabled,
-            (string) config('elastic_audit_metrics.profiles.index_alias'),
-            (string) config('elastic_audit_metrics.profiles.index_alias_write'),
-            (string) config('elastic_audit_metrics.profiles.queue', 'default'),
-            ProfileMapping::get(),
-            'elastic-audit:profiles:rollover',
-            hasBatchJob: false,
-        );
+            $profilesEnabled = $metricsEnabled && (bool) config('elastic_audit_metrics.profiles.enabled', true);
+            $this->checkSubsystem(
+                $report,
+                $all,
+                'Profiles',
+                'elastic_audit_metrics.profiles',
+                $profilesEnabled,
+                (string) config('elastic_audit_metrics.profiles.index_alias'),
+                (string) config('elastic_audit_metrics.profiles.index_alias_write'),
+                (string) config('elastic_audit_metrics.profiles.queue', 'default'),
+                ProfileMapping::get(),
+                'elastic-audit:profiles:rollover',
+                hasBatchJob: false,
+            );
+        }
 
         $this->checkLifecycle($report);
     }
@@ -136,151 +136,6 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 break;
             }
         }
-    }
-
-    private function checkMetricsCapture(HealthReport $report, bool $enabled): void
-    {
-        if (! $enabled) {
-            return;
-        }
-
-        $batchSize = filter_var(config('elastic_audit_metrics.batch_size', 100), FILTER_VALIDATE_INT);
-
-        if ($batchSize === false || $batchSize < 1 || $batchSize > 10000) {
-            $report->error('Metrics: batch_size must be an integer between 1 and 10000.');
-        }
-
-        foreach ([
-            'http', 'queries', 'jobs', 'queue_publish', 'commands', 'scheduled_tasks',
-            'outgoing_http', 'functions', 'redis', 'cache', 'mail', 'notifications',
-        ] as $category) {
-            $categoryEnabled = config("elastic_audit_metrics.capture.{$category}.enabled", true);
-
-            if (! is_bool($categoryEnabled)) {
-                $report->error("Metrics capture: {$category}.enabled must be a boolean.");
-
-                continue;
-            }
-
-            if (! $categoryEnabled) {
-                $report->info("Metrics capture: {$category} disabled.");
-
-                continue;
-            }
-
-            $rate = filter_var(
-                config("elastic_audit_metrics.capture.{$category}.sample_rate", 1.0),
-                FILTER_VALIDATE_FLOAT,
-            );
-            $minimum = filter_var(
-                config("elastic_audit_metrics.capture.{$category}.min_duration_ms", 0),
-                FILTER_VALIDATE_FLOAT,
-            );
-
-            if ($rate === false || $rate < 0 || $rate > 1) {
-                $report->error("Metrics capture: {$category}.sample_rate must be between 0 and 1.");
-            }
-
-            if ($minimum === false || $minimum < 0) {
-                $report->error("Metrics capture: {$category}.min_duration_ms must be zero or greater.");
-            }
-        }
-
-        $statementBytes = $this->validateInteger(
-            config('elastic_audit_metrics.capture.queries.max_statement_bytes', 4096),
-        );
-
-        if ($statementBytes === false || $statementBytes < 1 || $statementBytes > 1_048_576) {
-            $report->error('Metrics capture: queries.max_statement_bytes must be between 1 and 1048576.');
-        }
-
-        foreach ([
-            'queries.include_statement',
-            'outgoing_http.include_path',
-            'scheduled_tasks.include_description',
-        ] as $option) {
-            if (! is_bool(config("elastic_audit_metrics.capture.{$option}"))) {
-                $report->error("Metrics capture: {$option} must be a boolean.");
-            }
-        }
-
-        foreach ([
-            'outgoing_http.exclude_hosts',
-            'http.exclude_paths',
-            'jobs.exclude',
-            'commands.exclude',
-        ] as $list) {
-            if (! $this->isStringList(config("elastic_audit_metrics.capture.{$list}", []))) {
-                $report->error("Metrics capture: {$list} must contain only strings.");
-            }
-        }
-
-        foreach (['honor_incoming_sampled', 'propagate_http', 'propagate_queue'] as $option) {
-            if (! is_bool(config("elastic_audit_metrics.trace.{$option}"))) {
-                $report->error("Metrics trace: {$option} must be a boolean.");
-            }
-        }
-
-        if ((bool) config('elastic_audit_metrics.profiles.enabled', true)) {
-            $driver = config('elastic_audit_metrics.profiles.driver', 'auto');
-
-            if (! is_string($driver) || ! in_array($driver, ['auto', 'excimer', 'xhprof'], true)) {
-                $report->error('Profiles: driver must be auto, excimer, or xhprof.');
-            }
-
-            $sampleRate = filter_var(config('elastic_audit_metrics.profiles.sample_rate', 0.01), FILTER_VALIDATE_FLOAT);
-
-            if ($sampleRate === false || $sampleRate < 0 || $sampleRate > 1) {
-                $report->error('Profiles: sample_rate must be between 0 and 1.');
-            }
-
-            $period = filter_var(config('elastic_audit_metrics.profiles.period_ms', 10.1), FILTER_VALIDATE_FLOAT);
-
-            if ($period === false || $period <= 0 || $period > 1000) {
-                $report->error('Profiles: period_ms must be greater than zero and at most 1000.');
-            }
-
-            foreach ([
-                'max_depth'         => [1, 1000],
-                'max_samples'       => [1, 1000000],
-                'max_payload_bytes' => [1024, 16777216],
-            ] as $option => [$minimum, $maximum]) {
-                $value = $this->validateInteger(config("elastic_audit_metrics.profiles.{$option}"));
-
-                if ($value === false || $value < $minimum || $value > $maximum) {
-                    $report->error("Profiles: {$option} must be between {$minimum} and {$maximum}.");
-                }
-            }
-
-            foreach (['include_paths', 'cpu', 'memory'] as $option) {
-                if (! is_bool(config("elastic_audit_metrics.profiles.{$option}"))) {
-                    $report->error("Profiles: {$option} must be a boolean.");
-                }
-            }
-
-            if (! $this->profiler->available()) {
-                $report->error(
-                    'Profiles: ext-excimer (recommended) or ext-xhprof is required for PHP profiling.',
-                );
-            } else {
-                $report->success('Profiles: profiler='.$this->profiler->driver().'.');
-            }
-        }
-    }
-
-    private function isStringList(mixed $value): bool
-    {
-        if (! is_array($value)) {
-            return false;
-        }
-
-        foreach ($value as $item) {
-            if (! is_string($item)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /**
@@ -614,15 +469,6 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 ."would leave the alias on it. Run php artisan {$rolloverCommand} to clear it."
             );
         }
-    }
-
-    private function validateInteger(mixed $value): int|false
-    {
-        if (! is_int($value) && ! is_string($value)) {
-            return false;
-        }
-
-        return filter_var($value, FILTER_VALIDATE_INT);
     }
 
     private function checkLifecycle(HealthReport $report): void
