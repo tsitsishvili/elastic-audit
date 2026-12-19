@@ -299,7 +299,8 @@ class ElasticAuditOperationsCommandTest extends TestCase
 
         $this->assertSame(1, $status);
         $this->assertFalse($result['ok']);
-        $this->assertSame('error', $result['checks'][0]['status']);
+        // The core checks run first; the unreachable cluster ends the Elasticsearch checks.
+        $this->assertSame('error', $result['checks'][array_key_last($result['checks'])]['status']);
     }
 
     public function test_health_fails_when_write_index_mapping_is_incompatible(): void

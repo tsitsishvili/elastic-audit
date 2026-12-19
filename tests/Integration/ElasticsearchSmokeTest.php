@@ -155,10 +155,10 @@ final class ElasticsearchSmokeTest extends TestCase
         $this->artisan('elastic-audit:health --all')->assertSuccessful();
 
         $this->artisan('http-logs:prune')
-            ->expectsOutputToContain('Deleted 1 documents.')
+            ->expectsOutputToContain('Deleted 1 records.')
             ->assertSuccessful();
         $this->artisan('activity-logs:prune')
-            ->expectsOutputToContain('Deleted 1 documents.')
+            ->expectsOutputToContain('Deleted 1 records.')
             ->assertSuccessful();
         $this->artisan('elastic-audit:metrics:prune')
             ->expectsOutputToContain('Deleted 1 documents.')

@@ -1,0 +1,91 @@
+name: Split packages
+
+# The split packages have their own 1.x version line: tsitsishvili/elastic-audit 7.x contains audit-core,
+# audit-elasticsearch and audit-database 1.x. A push to v7.x updates each split repository's v1.x branch, and a push to
+# main updates its main branch. A release is a manual run of this workflow with a 1.x version, which tags that version
+# in all three repositories. elastic-audit's own v7.* tags do not touch them.
+on:
+  push:
+    branches: [main, v7.x]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to tag in the three split repositories, for example 1.0.1'
+        required: true
+        type: string
+
+# The pushes to the read-only repositories authenticate with secrets.SPLIT_TOKEN, not GITHUB_TOKEN.
+permissions:
+  contents: read
+
+jobs:
+  split:
+    name: Split ${{ matrix.package.directory }}
+    # Forks have neither the secret nor the target repositories. Manual runs are accepted on main and v7.x only.
+    if: github.repository == 'tsitsishvili/elastic-audit' && (github.ref_name == 'main' || github.ref_name == 'v7.x')
+    runs-on: ubuntu-latest
+
+    # A branch push and a release run can start close together. Queue the runs per package so they never race on the
+    # same split branch. A manual run splits the tip of the branch it runs on, so a release never rewinds the split
+    # repository's branch.
+    concurrency:
+      group: split-${{ matrix.package.directory }}
+      cancel-in-progress: false
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - directory: core
+            repository: audit-core
+          - directory: elasticsearch
+            repository: audit-elasticsearch
+          - directory: database
+            repository: audit-database
+
+    env:
+      GITHUB_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+      # v7.x maps to the split repositories' v1.x branch, main to main.
+      SPLIT_BRANCH: ${{ github.ref_name == 'v7.x' && 'v1.x' || 'main' }}
+
+    steps:
+      - name: Check the release version
+        id: release
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The version must be 1.MINOR.PATCH, for example 1.0.1."
+            exit 1
+          fi
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Split the branch
+        if: ${{ github.event_name == 'push' }}
+        uses: symplify/monorepo-split-github-action@14e42e2437f674b8987c1f50ca3689116aea1893 # v2.4.5
+        with:
+          package_directory: packages/${{ matrix.package.directory }}
+          repository_organization: tsitsishvili
+          repository_name: ${{ matrix.package.repository }}
+          branch: ${{ env.SPLIT_BRANCH }}
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+
+      # The action pushes the split commit to the branch and then tags it.
+      - name: Split and tag the release
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: symplify/monorepo-split-github-action@14e42e2437f674b8987c1f50ca3689116aea1893 # v2.4.5
+        with:
+          package_directory: packages/${{ matrix.package.directory }}
+          repository_organization: tsitsishvili
+          repository_name: ${{ matrix.package.repository }}
+          branch: ${{ env.SPLIT_BRANCH }}
+          tag: ${{ steps.release.outputs.tag }}
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com

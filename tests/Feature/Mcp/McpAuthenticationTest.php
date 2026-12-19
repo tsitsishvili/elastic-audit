@@ -56,7 +56,7 @@ class McpAuthenticationTest extends TestCase
         $_SERVER['ELASTIC_AUDIT_MCP_GUARD'] = 'custom';
 
         try {
-            $config = require __DIR__.'/../../../config/elastic_audit_mcp.php';
+            $config = require __DIR__.'/../../../packages/core/config/elastic_audit_mcp.php';
         } finally {
             unset($_SERVER['ELASTIC_AUDIT_MCP_GUARD']);
         }

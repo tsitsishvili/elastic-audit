@@ -24,6 +24,7 @@ use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Facades\HttpLog;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
@@ -51,7 +52,7 @@ class ElasticAuditServiceProviderTest extends TestCase
             'elastic_audit_metrics.index_alias_write' => null,
         ]);
 
-        (new ElasticAuditServiceProvider($this->app))->register();
+        (new ElasticsearchServiceProvider($this->app))->register();
 
         $this->assertSame('central_logs_http_logs', config('http_logs.index_alias'));
         $this->assertSame('central_logs_http_logs_write', config('http_logs.index_alias_write'));
@@ -75,7 +76,7 @@ class ElasticAuditServiceProviderTest extends TestCase
             'elastic_audit_metrics.index_alias_write' => 'custom_metrics_write',
         ]);
 
-        (new ElasticAuditServiceProvider($this->app))->register();
+        (new ElasticsearchServiceProvider($this->app))->register();
 
         $this->assertSame('custom_http', config('http_logs.index_alias'));
         $this->assertSame('custom_http_write', config('http_logs.index_alias_write'));
@@ -88,13 +89,11 @@ class ElasticAuditServiceProviderTest extends TestCase
 
     public function test_main_publish_tag_exposes_enum_stubs_outside_the_package_namespace(): void
     {
-        $paths = ServiceProvider::pathsToPublish(
-            ElasticAuditServiceProvider::class,
-            'elastic-audit',
-        );
+        // The main tag spans both providers: the stubs are the core's, the metrics config the Elasticsearch provider's.
+        $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit');
 
-        $stubSource    = realpath(__DIR__.'/../../stubs/Enums/ElasticAudit');
-        $metricsSource = realpath(__DIR__.'/../../config/elastic_audit_metrics.php');
+        $stubSource    = realpath(__DIR__.'/../../packages/core/stubs/Enums/ElasticAudit');
+        $metricsSource = realpath(__DIR__.'/../../packages/elasticsearch/config/elastic_audit_metrics.php');
         $sources       = array_map('realpath', array_keys($paths));
 
         $this->assertNotFalse($stubSource);
@@ -114,20 +113,30 @@ class ElasticAuditServiceProviderTest extends TestCase
     public function test_feature_publish_tags_publish_only_their_files(): void
     {
         $expected = [
-            'elastic-audit-elasticsearch' => [config_path('log_elasticsearch.php')],
-            'elastic-audit-activity'      => [config_path('activity_logs.php')],
-            'elastic-audit-http'          => [config_path('http_logs.php'), app_path('Enums/ElasticAudit')],
-            'elastic-audit-metrics'       => [config_path('elastic_audit_metrics.php')],
-            'elastic-audit-mcp'           => [config_path('elastic_audit_mcp.php')],
+            'elastic-audit-elasticsearch' => [ElasticsearchServiceProvider::class, [config_path('log_elasticsearch.php')]],
+            'elastic-audit-activity'      => [ElasticAuditServiceProvider::class, [config_path('activity_logs.php')]],
+            'elastic-audit-http'          => [ElasticAuditServiceProvider::class, [config_path('http_logs.php'), app_path('Enums/ElasticAudit')]],
+            'elastic-audit-metrics'       => [ElasticsearchServiceProvider::class, [config_path('elastic_audit_metrics.php')]],
+            'elastic-audit-mcp'           => [ElasticAuditServiceProvider::class, [config_path('elastic_audit_mcp.php')]],
         ];
 
-        foreach ($expected as $tag => $targets) {
-            $this->assertEqualsCanonicalizing(
-                $targets,
-                array_values(ServiceProvider::pathsToPublish(ElasticAuditServiceProvider::class, $tag)),
-                $tag,
-            );
+        foreach ($expected as $tag => [$provider, $targets]) {
+            $this->assertEqualsCanonicalizing($targets, array_values(ServiceProvider::pathsToPublish($provider, $tag)), $tag);
+            // No other provider adds files to the tag.
+            $this->assertEqualsCanonicalizing($targets, array_values(ServiceProvider::pathsToPublish(null, $tag)), $tag);
         }
+    }
+
+    public function test_views_publish_tag_covers_the_core_and_elasticsearch_views(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit-views');
+        $root  = realpath(__DIR__.'/../..');
+
+        $this->assertEqualsCanonicalizing(
+            [$root.'/packages/core/resources/views', $root.'/packages/elasticsearch/resources/views'],
+            array_map('realpath', array_keys($paths)),
+        );
+        $this->assertSame([resource_path('views/vendor/elastic-audit')], array_values(array_unique($paths)));
     }
 
     public function test_dashboard_assets_have_a_dedicated_publish_tag(): void
@@ -441,7 +450,7 @@ class ElasticAuditServiceProviderTest extends TestCase
         unset($_ENV[$key], $_SERVER[$key]);
 
         try {
-            $config = require __DIR__.'/../../config/log_elasticsearch.php';
+            $config = require __DIR__.'/../../packages/elasticsearch/config/log_elasticsearch.php';
         } finally {
             if ($saved[0] !== false) {
                 putenv($key.'='.$saved[0]);

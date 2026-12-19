@@ -5,28 +5,127 @@ For the full list of changes see the [Changelog](CHANGELOG.md).
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
-## Upgrading from 6.1.0
+## Upgrading from 6.x
 
-Only applications that enabled the MCP server are affected. No default of the audit logs, stored value or mapping
-changed.
+7.0.0 is a major release: HTTP logs and activity logs can be stored in a database as well as in Elasticsearch, and the
+package is split into smaller packages. An existing `^6.0` constraint does not pick it up. Require it with:
+
+```bash
+composer require tsitsishvili/elastic-audit:^7.0
+```
+
+`tsitsishvili/elastic-audit` still installs everything: the core, the Elasticsearch driver with performance monitoring,
+and the database driver. **An application that keeps its logs in Elasticsearch needs no code or config change.** Both
+subsystems stay on Elasticsearch until you set a driver. Config files and keys, `.env` variables, artisan commands,
+route names, publish tags and class names are unchanged, and so are index names, aliases and mappings, so no
+create-index or rollover run is required. Jobs queued by 6.x run under 7.0, and listeners for `AuditOperationFailed`
+keep firing.
+
+### Medium impact: republish customized dashboard views
+
+The HTTP and activity overview pages now read summary objects from the storage driver instead of raw Elasticsearch
+aggregations. Overview views published from 6.x read a `$metrics` variable that is no longer passed, so they show zeros
+and empty charts. If you published the views, republish them and apply your changes again:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit-views --force
+```
+
+Use the tag rather than `--provider`: the performance dashboard's views now come from the Elasticsearch driver's own
+service provider, so publishing by the core provider leaves them out. Applications that never published the views have
+nothing to do.
 
 ### Medium impact: the MCP route picks its auth guard
 
-The default `elastic_audit_mcp.middleware` was `['auth:api', 'throttle:60,1']`. In an application without an `api`
-guard, for example one that logs in with Sanctum, every request to the route failed with
-`Auth guard [api] is not defined.` The default is now:
+Only applications that enabled the MCP server are affected. The default `elastic_audit_mcp.middleware` was
+`['auth:api', 'throttle:60,1']`. In an application without an `api` guard, for example one that logs in with Sanctum,
+every request to the route failed with `Auth guard [api] is not defined.` The default is now:
 
 ```php
 'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
 ```
 
-`AuthenticateMcp` uses the guard named by `ELASTIC_AUDIT_MCP_GUARD`, else `api` when `config/auth.php` defines it, else
-`sanctum`. With none of them it refuses every request; it never lets one through without a login. An application with
-an `api` guard keeps using it.
+`AuthenticateMcp` uses the guard named by the new `ELASTIC_AUDIT_MCP_GUARD` setting (`elastic_audit_mcp.guard`), else
+`api` when `config/auth.php` defines it, else `sanctum`. With none of them it refuses every request; it never lets one
+through without a login. An application with an `api` guard keeps using it.
 
-A `config/elastic_audit_mcp.php` published with 6.1.0 still lists `auth:api`. If the application has no `api` guard,
+A `config/elastic_audit_mcp.php` published with 6.x still lists `auth:api`. If the application has no `api` guard,
 replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
 `php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
+
+### Low impact: `elastic-audit:install --mcp` alone no longer sets up Elasticsearch
+
+The installer runs storage setup only for the features that store data: activity logs, HTTP logs, metrics and
+profiles. A run with only `--mcp` used to create the lifecycle policy and report health; it now publishes the MCP config
+and writes `.env` only. Run `php artisan elastic-audit:lifecycle-policy` and `php artisan elastic-audit:health` yourself
+if a deploy script relied on that.
+
+### Low impact: command output and skips
+
+- `http-logs:prune` and `activity-logs:prune` print one line, `Deleted N records.`, instead of a line per retention
+  value. On Elasticsearch they still prune the same documents and exit non-zero on the same failures. The Laravel log
+  entries for each retention value remain, prefixed with the store's class name (`ElasticsearchHttpLogStore`,
+  `ElasticsearchActivityLogStore`) instead of the command's.
+- `http-logs:create-index`, `activity-logs:create-index`, `http-logs:rollover` and `activity-logs:rollover` print that
+  there is no Elasticsearch index and exit 0 when their subsystem uses another driver.
+  `elastic-audit:lifecycle-policy` does the same when no enabled subsystem stores logs in Elasticsearch and metrics are
+  off; it used to create the policy regardless.
+- `elastic-audit:health` adds one line per enabled subsystem naming its driver, such as `HTTP logs:
+  driver=elasticsearch.`, and fails when no installed package provides that driver.
+
+### Low impact: dashboard error message
+
+The HTTP and activity dashboards say "Failed to query the audit log store. Check the application log for details."
+instead of "Failed to query Elasticsearch. …" when the store cannot be read, and so does a trace page when its HTTP or
+activity rows cannot be read. The rest of the performance dashboard keeps its wording, and the notice is labelled
+"Storage error:" instead of "Elasticsearch error:".
+
+### Optional: store a subsystem in a database
+
+`tsitsishvili/elastic-audit` already includes the database driver, for MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or
+SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move HTTP logs, activity logs or both:
+
+1. Set the driver in `.env`, and point `AUDIT_DB_CONNECTION` at a dedicated connection from `config/database.php`, so
+   audit writes never share the application's transactions or load. Without it, the tables go on the default
+   connection.
+
+    ```dotenv
+    HTTP_LOGS_DRIVER=database
+    ACTIVITY_LOGS_DRIVER=database
+    AUDIT_DB_CONNECTION=audit
+    ```
+
+2. Publish the config and the migrations once, then run them:
+
+    ```bash
+    php artisan vendor:publish --tag=elastic-audit-database
+    php artisan migrate
+    ```
+
+3. Schedule pruning daily. A database has no lifecycle policy, so nothing else deletes expired rows:
+
+    ```php
+    Schedule::command('http-logs:prune')->daily();
+    Schedule::command('activity-logs:prune')->daily();
+    ```
+
+4. Restart the queue workers (`php artisan queue:restart`) and run `php artisan elastic-audit:health`.
+
+`php artisan elastic-audit:install --http --http-driver=database` (or `--activity --activity-driver=database`) does
+steps 1 and 2 for a subsystem, apart from `AUDIT_DB_CONNECTION`, and asks before it runs the migrations. Existing
+records stay in Elasticsearch: nothing is copied between stores, and the dashboards and MCP tools read only the
+subsystem's current driver. See [Database Storage](AUDIT_LOGS.md#database-storage) for how the driver differs from
+Elasticsearch.
+
+**Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the trace page) has no driver setting
+and needs the Elasticsearch driver and its connection whichever driver the logs use.
+
+An application that stores both subsystems in a database and does not use performance monitoring can replace
+`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.0`, which leaves out the Elasticsearch client (the
+split packages have their own 1.x version line). The
+Elasticsearch commands (`*:create-index`, `*:rollover`, `elastic-audit:lifecycle-policy`) go with it, so remove them
+from deploy scripts first. With Laravel Boost, also require `tsitsishvili/audit-core`, which now ships the agent
+resources.
 
 ## Upgrading from 6.0.0
 

@@ -2,7 +2,8 @@
 
 [Back to Elastic Audit](README.md) · [Audit Logs](AUDIT_LOGS.md)
 
-This guide is independent from the [Audit Logs](AUDIT_LOGS.md) subsystem and can be enabled on its own.
+This guide is independent from the [Audit Logs](AUDIT_LOGS.md) subsystem and can be enabled on its own, with its own
+storage driver.
 
 ## Project Documents
 
@@ -29,32 +30,32 @@ This guide is independent from the [Audit Logs](AUDIT_LOGS.md) subsystem and can
 ## Overview
 
 An independent subsystem for recording **what actors did or changed** — user actions and Eloquent model
-changes — indexed to a dedicated Elasticsearch index. It is fully decoupled from the HTTP logger: the two share
-only the Elasticsearch client and the service provider. Each has its own config, index/aliases, DTOs, job,
-indexer, commands, and dashboard.
+changes — stored in a dedicated Elasticsearch index or database table. It is fully decoupled from the HTTP logger: the
+two share only the service provider and, when both use it, the storage connection. Each has its own config, storage
+driver, DTOs, job, commands, and dashboard, so activity logs can live in a database while HTTP logs stay in
+Elasticsearch, or the other way round.
 
 ### How It Works
 
-The capture → queue → index pipeline mirrors the HTTP logger:
+The capture → queue → store pipeline mirrors the HTTP logger:
 
 ```text
 ActivityLogger::record() 
 → ActivityLogData (immutable DTO) 
 → LogActivityJob (queued)
-→ ActivityLogIndexer 
-→ LogElasticsearchClientInterface 
-→ activity write alias
+→ ActivityLogStore (the activity_logs.driver)
+→ Elasticsearch write alias, or the audit_activity_logs table
 ```
 
-Capture never throws and is gated by `activity_logs.enabled`. Indexing happens asynchronously on the configured queue.
+Capture never throws and is gated by `activity_logs.enabled`. Writes happen asynchronously on the configured queue.
 Activity jobs wait for the active database transaction to commit; a rollback discards the queued audit event so the log
 cannot claim that an uncommitted model change occurred. Application identity and execution origin are snapshotted into
 the DTO before it is queued, so a worker in another application cannot relabel the event. The Elasticsearch document ID
-is the raw `eventId` ULID.
+is the raw `eventId` ULID, and the database driver keeps `event_id` unique.
 
 ### Activity Configuration
 
-Published alongside the other configs under the `elastic-audit` tag:
+Published alongside the other configs under the `elastic-audit` tag (or alone with `elastic-audit-activity`):
 
 ```bash
 php artisan vendor:publish --tag=elastic-audit
@@ -66,6 +67,8 @@ php artisan vendor:publish --tag=elastic-audit
 return [
     'enabled'           => env('ACTIVITY_LOGS_ENABLED', true),
     'queue'             => env('ACTIVITY_LOGS_QUEUE', 'default'),
+    // 'elasticsearch' or 'database'
+    'driver'            => env('ACTIVITY_LOGS_DRIVER', 'elasticsearch'),
     'job'               => [
         'tries'         => env('ACTIVITY_LOGS_JOB_TRIES', 3),
         'backoff'       => explode(',', (string) env('ACTIVITY_LOGS_JOB_BACKOFF', '10,30,120')),
@@ -95,8 +98,11 @@ return [
 ];
 ```
 
-It reuses the existing `log_elasticsearch.php` connection — activity logs are never written to the
-product-search cluster.
+On the Elasticsearch driver it reuses the existing `log_elasticsearch.php` connection — activity logs are never written
+to the product-search cluster. On the database driver it uses the `audit_database.connection` (`AUDIT_DB_CONNECTION`)
+and the `audit_activity_logs` table; see [Database Storage](AUDIT_LOGS.md#database-storage) for its setup and how it
+differs from Elasticsearch. Activity logs are on by default and default to `elasticsearch`, so an application with only
+the database driver installed sets `ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
 
 Source identity uses Laravel's existing `config('app.name')` and `config('app.env')` values. Give every application
 that writes to shared aliases a stable, unique `APP_NAME`.
@@ -110,23 +116,28 @@ with both values redacted, and activity error messages receive the HTTP credenti
 
 Relevant environment variables:
 
-| Variable                          | Default     | Purpose                                                                                           |
-|-----------------------------------|-------------|---------------------------------------------------------------------------------------------------|
-| `ACTIVITY_LOGS_ENABLED`           | `true`      | Master on/off switch for capture                                                                  |
-| `ACTIVITY_LOGS_QUEUE`             | `default`   | Queue the indexing job is dispatched to                                                           |
-| `ACTIVITY_LOGS_JOB_TRIES`         | `3`         | Attempts for each queued activity log job                                                         |
-| `ACTIVITY_LOGS_JOB_BACKOFF`       | `10,30,120` | Comma-separated retry backoff seconds for activity log jobs                                       |
-| `ACTIVITY_LOGS_JOB_TIMEOUT`       | `30`        | Timeout in seconds for single activity log jobs                                                   |
-| `ACTIVITY_LOGS_BATCH_JOB_TIMEOUT` | `60`        | Timeout in seconds for activity bulk replay jobs                                                  |
-| `ACTIVITY_LOGS_RETENTION_DAYS`    | `360`       | Default finite retention; must be an integer from `1` through `32767`                             |
-| `ACTIVITY_LOGS_RETAIN_FOREVER`    | `false`     | Make permanent retention the default; finite context overrides remain available                  |
-| `ACTIVITY_LOGS_DASHBOARD_ENABLED` | `true`      | Register the dashboard routes                                                                     |
-| `ELASTIC_AUDIT_DASHBOARD_PREFIX`  | `logger`    | Shared URL prefix for both dashboards. Composes as `{prefix}/{path}`. Set to `''` for root paths. |
-| `ACTIVITY_LOGS_DASHBOARD_PATH`    | `activity`  | This dashboard's subpath under the group prefix. Served at `/logger/activity`.                    |
-| `APP_NAME`                        | `Laravel`   | Application identity indexed on HTTP and activity documents. Keep it stable and unique when aliases are shared. |
-| `APP_ENV`                         | `local`     | Deployment environment indexed with the application identity.                                     |
+| Variable                          | Default         | Purpose                                                                                           |
+|-----------------------------------|-----------------|---------------------------------------------------------------------------------------------------|
+| `ACTIVITY_LOGS_ENABLED`           | `true`          | Master on/off switch for capture                                                                  |
+| `ACTIVITY_LOGS_DRIVER`            | `elasticsearch` | Storage driver: `elasticsearch` or `database`                                                     |
+| `ACTIVITY_LOGS_QUEUE`             | `default`       | Queue the indexing job is dispatched to                                                           |
+| `ACTIVITY_LOGS_JOB_TRIES`         | `3`             | Attempts for each queued activity log job                                                         |
+| `ACTIVITY_LOGS_JOB_BACKOFF`       | `10,30,120`     | Comma-separated retry backoff seconds for activity log jobs                                       |
+| `ACTIVITY_LOGS_JOB_TIMEOUT`       | `30`            | Timeout in seconds for single activity log jobs                                                   |
+| `ACTIVITY_LOGS_BATCH_JOB_TIMEOUT` | `60`            | Timeout in seconds for activity bulk replay jobs                                                  |
+| `ACTIVITY_LOGS_RETENTION_DAYS`    | `360`           | Default finite retention; must be an integer from `1` through `32767`                             |
+| `ACTIVITY_LOGS_RETAIN_FOREVER`    | `false`         | Make permanent retention the default; finite context overrides remain available                   |
+| `ACTIVITY_LOGS_DASHBOARD_ENABLED` | `true`          | Register the dashboard routes                                                                     |
+| `ELASTIC_AUDIT_DASHBOARD_PREFIX`  | `logger`        | Shared URL prefix for both dashboards. Composes as `{prefix}/{path}`. Set to `''` for root paths. |
+| `ACTIVITY_LOGS_DASHBOARD_PATH`    | `activity`      | This dashboard's subpath under the group prefix. Served at `/logger/activity`.                    |
+| `APP_NAME`                        | `Laravel`       | Application identity indexed on HTTP and activity documents. Keep it stable and unique when aliases are shared. |
+| `APP_ENV`                         | `local`         | Deployment environment indexed with the application identity.                                     |
 
 ### Create the Activity Index
+
+This applies to the Elasticsearch driver. On the database driver, publish and run the migrations instead
+(`php artisan vendor:publish --tag=elastic-audit-database`, then `php artisan migrate`). When activity logs use another
+driver, `activity-logs:create-index` and `activity-logs:rollover` print that there is no Elasticsearch index and exit 0.
 
 ```bash
 php artisan activity-logs:create-index
@@ -373,10 +384,12 @@ If an activity is recorded while an HTTP request with a W3C `traceparent` header
 ```
 
 `service.*`, `execution.*`, `event_id`, `action`, `actor`, and `entity` are indexed. `changes` and `metadata` are stored
-but **not indexed** (`enabled: false`) because their keys are caller-defined.
+but **not indexed** (`enabled: false`) because their keys are caller-defined. The database driver stores the same
+record in its `document` column and copies the filter fields into their own columns, so `changes` and `metadata` cannot
+be filtered there either.
 
-The document's Elasticsearch `_id` is the `event_id` ULID itself, so retried queue jobs overwrite the same document
-instead of creating duplicates.
+The document's Elasticsearch `_id` is the `event_id` ULID itself, and the database driver keeps `event_id` unique, so
+retried queue jobs overwrite the same record instead of creating duplicates.
 
 ### Activity Dashboard
 
@@ -389,6 +402,9 @@ When `activity_logs.dashboard.enabled` is true, the dashboard is served under th
 - **Detail** — application/execution source, full event, a before/after change table, and a metadata dump. Legacy
   malformed diff entries render
   defensively instead of breaking the page.
+
+The pages read through the configured driver. On the database driver, the overview's counts and top lists differ from
+Elasticsearch in small ways listed under [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch).
 
 Access is gated by the same authorization callback as the HTTP dashboard:
 
@@ -413,20 +429,30 @@ php artisan vendor:publish --tag=elastic-audit-assets --force
 php artisan activity-logs:prune
 ```
 
-Deletes documents older than their own `retention_days` value. Permanent documents store null, so this command ignores
-them. ILM is independent: when `LOG_ELASTICSEARCH_LIFECYCLE_DELETE_ENABLED=true`, it deletes whole indexes without
-inspecting document retention.
+Deletes records older than their own `retention_days` value and prints how many it deleted. Permanent records store
+null, so this command ignores them. On Elasticsearch, ILM is independent: when
+`LOG_ELASTICSEARCH_LIFECYCLE_DELETE_ENABLED=true`, it deletes whole indexes without inspecting document retention.
 
-To guarantee permanent activity storage, set both `ACTIVITY_LOGS_RETAIN_FOREVER=true` and
+On the database driver, schedule the command daily. A database has no lifecycle policy, so nothing else deletes old
+rows. It deletes the rows whose `expires_at` has passed in batches, and never rows kept forever (see
+[Database retention and pruning](AUDIT_LOGS.md#database-retention-and-pruning)):
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('activity-logs:prune')->daily();
+```
+
+To guarantee permanent activity storage, set `ACTIVITY_LOGS_RETAIN_FOREVER=true`. On Elasticsearch, also set
 `LOG_ELASTICSEARCH_LIFECYCLE_DELETE_ENABLED=false`, then rerun `php artisan elastic-audit:lifecycle-policy`. The health
 command rejects a permanent subsystem default that conflicts with enabled index deletion. These defaults affect only
-new documents; migrate historical numeric `retention_days` values before resuming pruning if they must also be kept.
+new records; migrate historical numeric `retention_days` values before resuming pruning if they must also be kept.
 
-The command composite-pages every distinct retention value and exits with a non-zero status when a search times out,
-has failed shards, or a `delete_by_query` response reports timeout, version conflicts, or per-item failures. This lets
-CI, cron, and monitoring detect incomplete retention work.
+The command exits with a non-zero status when the store reports a failure. On Elasticsearch it composite-pages every
+distinct retention value and fails when a search times out, has failed shards, or a `delete_by_query` response reports
+timeout, version conflicts, or per-item failures. This lets CI, cron, and monitoring detect incomplete retention work.
 
-For ILM/rollover, install the shared lifecycle policy and use the activity rollover command:
+For ILM/rollover on Elasticsearch, install the shared lifecycle policy and use the activity rollover command:
 
 ```bash
 php artisan elastic-audit:lifecycle-policy
@@ -437,22 +463,23 @@ php artisan activity-logs:rollover
 creates or updates the shared policy named by `LOG_ELASTICSEARCH_LIFECYCLE_POLICY`. New indexes only receive lifecycle
 settings when lifecycle is enabled before `activity-logs:create-index` runs.
 
-Use `php artisan elastic-audit:health` to verify cluster reachability, canonical names, aliases and write-index topology,
-write-index and template mappings, job retry options, and lifecycle state. Add `--json` for one machine-readable result
-that retains the command's success/failure exit code.
-For high-volume replays, `LogActivityBatchJob` accepts a list of `ActivityLogData` DTOs and indexes them through the
-Elasticsearch bulk API. Bulk responses with per-item Elasticsearch failures are treated as job failures, even when
-Elasticsearch returns HTTP 200.
+Use `php artisan elastic-audit:health` to check the configured driver: on Elasticsearch, cluster reachability,
+canonical names, aliases and write-index topology, write-index and template mappings, and lifecycle state; on the
+database driver, the connection, the table and its columns. It also checks job retry options. Add `--json` for one
+machine-readable result that retains the command's success/failure exit code.
+For high-volume replays, `LogActivityBatchJob` accepts a list of `ActivityLogData` DTOs. On Elasticsearch it indexes
+them through the bulk API, and bulk responses with per-item Elasticsearch failures are treated as job failures, even
+when Elasticsearch returns HTTP 200. On the database driver it upserts them in chunks.
 
 ### Guarantees
 
 - **Capture never throws.** A logging failure can never break the surrounding request. Complete capture loss and jobs
   that exhaust their retries emit a sanitized application error and `AuditOperationFailed`, but are not propagated.
 - **Transactional events reflect committed state.** Single and batch activity jobs dispatch after commit and are not
-  indexed when the surrounding database transaction rolls back.
+  stored when the surrounding database transaction rolls back.
 - **Raw writes are explicit.** Eloquent model events are automatic; raw SQL/query-builder writes require
   `ActivityLog::record()` with caller-supplied domain changes.
 - **Disabled is a true no-op.** With `activity_logs.enabled = false`, `record()` returns immediately and no job
   is dispatched.
-- **Backward compatibility.** The indexed document shape is versioned via `ActivityLogData::SCHEMA_VERSION`; the
-  mapping is `dynamic: strict`.
+- **Backward compatibility.** The record shape is versioned via `ActivityLogData::SCHEMA_VERSION` and is the same on
+  every driver; the Elasticsearch mapping is `dynamic: strict`.

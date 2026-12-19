@@ -124,7 +124,7 @@ class DashboardTest extends TestCase
 
         $this->get(route('http-logs.overview', [], false))
             ->assertOk()
-            ->assertSee('Failed to query Elasticsearch. Check the application log for details.')
+            ->assertSee('Failed to query the audit log store. Check the application log for details.')
             ->assertDontSee('elastic.internal')
             ->assertDontSee('private-index');
 
