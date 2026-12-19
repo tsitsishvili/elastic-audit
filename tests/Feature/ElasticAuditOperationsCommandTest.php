@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Support\Facades\Artisan;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\IntBackedProvider;
@@ -28,12 +30,116 @@ class ElasticAuditOperationsCommandTest extends TestCase
 
     public function test_health_reports_mcp_server_path(): void
     {
+        config(['elastic_audit_mcp.enabled' => true, 'auth.guards.sanctum' => ['driver' => 'session', 'provider' => 'users']]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit (auth guard: sanctum).')
+            ->assertSuccessful();
+    }
+
+    public function test_health_fails_when_no_mcp_auth_guard_can_be_chosen(): void
+    {
         config(['elastic_audit_mcp.enabled' => true]);
 
         $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
 
         $this->artisan('elastic-audit:health')
-            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit')
+            ->expectsOutputToContain('MCP: no auth guard for the route: config/auth.php defines neither an api nor a sanctum guard. Set ELASTIC_AUDIT_MCP_GUARD to one of its guards.')
+            ->doesntExpectOutputToContain('MCP: server registered')
+            ->assertFailed();
+    }
+
+    public function test_health_fails_when_the_configured_mcp_guard_is_not_defined(): void
+    {
+        config([
+            'elastic_audit_mcp.enabled' => true,
+            'elastic_audit_mcp.guard'   => 'missing',
+            'auth.guards.sanctum'       => ['driver' => 'session', 'provider' => 'users'],
+        ]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: ELASTIC_AUDIT_MCP_GUARD names auth guard [missing], which config/auth.php does not define.')
+            ->assertFailed();
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function undefinedMcpGuardMiddleware(): array
+    {
+        return [
+            'alias'                 => ['auth:api', 'api'],
+            'second of two guards'  => ['auth:web,api', 'api'],
+            'class with parameters' => [Authenticate::using('api'), 'api'],
+            'package authenticator' => [AuthenticateMcp::class.':api', 'api'],
+        ];
+    }
+
+    #[DataProvider('undefinedMcpGuardMiddleware')]
+    public function test_health_fails_when_mcp_middleware_names_an_undefined_auth_guard(string $middleware, string $guard): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'elastic_audit_mcp.middleware' => [$middleware, 'throttle:60,1']]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain("MCP: middleware [{$middleware}] names auth guard [{$guard}], which config/auth.php does not define, so every request fails.")
+            ->assertFailed();
+    }
+
+    public function test_health_reports_an_undefined_mcp_guard_in_json(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'elastic_audit_mcp.middleware' => ['auth:api', 'throttle:60,1']]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->assertSame(1, Artisan::call('elastic-audit:health', ['--json' => true]));
+        $result = json_decode(Artisan::output(), true);
+
+        $this->assertFalse($result['ok']);
+        $this->assertContains([
+            'status'  => 'error',
+            'message' => 'MCP: middleware [auth:api] names auth guard [api], which config/auth.php does not define, so every request fails.',
+        ], $result['checks']);
+    }
+
+    public function test_health_accepts_mcp_auth_middleware_with_the_default_guard(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'elastic_audit_mcp.middleware' => ['auth', 'throttle:60,1']]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit (auth guard: web).')
+            ->assertSuccessful();
+    }
+
+    public function test_health_fails_when_the_default_guard_used_by_mcp_is_not_defined(): void
+    {
+        config([
+            'elastic_audit_mcp.enabled'    => true,
+            'elastic_audit_mcp.middleware' => ['auth'],
+            'auth.defaults.guard'          => 'missing',
+        ]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: middleware [auth] names auth guard [missing], which config/auth.php does not define, so every request fails.')
+            ->assertFailed();
+    }
+
+    public function test_health_notes_an_mcp_route_without_auth_middleware(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'elastic_audit_mcp.middleware' => ['throttle:60,1']]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: elastic_audit_mcp.middleware has no auth middleware, so only ElasticAuditMcp::auth() decides who gets in.')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit.')
             ->assertSuccessful();
     }
 
