@@ -15,8 +15,6 @@ use Tsitsishvili\ElasticAudit\Console\CreateHttpLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateLogLifecyclePolicyCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateMetricsIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\CreateProfilesIndexCommand;
-use Tsitsishvili\ElasticAudit\Console\PruneMetricsCommand;
-use Tsitsishvili\ElasticAudit\Console\PruneProfilesCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverActivityLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverHttpLogIndexCommand;
 use Tsitsishvili\ElasticAudit\Console\RolloverMetricsIndexCommand;
@@ -167,10 +165,8 @@ class ElasticsearchServiceProvider extends ServiceProvider
             RolloverHttpLogIndexCommand::class,
             RolloverActivityLogIndexCommand::class,
             CreateMetricsIndexCommand::class,
-            PruneMetricsCommand::class,
             RolloverMetricsIndexCommand::class,
             CreateProfilesIndexCommand::class,
-            PruneProfilesCommand::class,
             RolloverProfilesIndexCommand::class,
         ]);
     }

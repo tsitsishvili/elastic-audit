@@ -89,7 +89,7 @@ class MetricsOperationsCommandTest extends TestCase
         };
         $this->app->instance(LogElasticsearchClientInterface::class, $fake);
 
-        $this->artisan('elastic-audit:metrics:prune')->assertSuccessful();
+        $this->artisan('elastic-audit:metrics:prune')->expectsOutput('Deleted 2 records.')->assertSuccessful();
 
         $this->assertSame(config('elastic_audit_metrics.index_alias'), $fake->deleteCalls[0]['index']);
         $this->assertSame(
