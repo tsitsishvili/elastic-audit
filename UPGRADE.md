@@ -7,8 +7,9 @@ Changes are tagged by **likelihood of impact** so you can quickly find what affe
 
 ## Upgrading from 6.1.0 or 6.1.1
 
-Only applications that enabled the MCP server are affected. No default of the audit logs, stored value or mapping
-changed.
+6.1.2 is a patch release, so an existing `^6.0` constraint picks it up with
+`composer update tsitsishvili/elastic-audit`. Only applications that enabled the MCP server are affected. No default of
+the audit logs, stored value or mapping changed, so no create-index or rollover run is required.
 
 ### Medium impact: the MCP route picks its auth guard
 
