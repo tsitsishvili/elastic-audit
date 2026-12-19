@@ -65,6 +65,11 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   driver is installed and metrics are on, and otherwise answers from HTTP and activity rows.
 - The trace page shows HTTP and activity rows from whichever driver stores them.
 
+## [6.1.2] - 2026-12-19
+
+This patch release fixes the MCP route in applications without an `api` auth guard. No default of the audit logs,
+stored value or mapping changes; see the [Upgrade Guide](UPGRADE.md#medium-impact-the-mcp-route-picks-its-auth-guard).
+
 ### Fixed
 
 - The MCP route no longer fails with `Auth guard [api] is not defined.` in applications without an `api` guard, such as
@@ -72,10 +77,19 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   `[AuthenticateMcp::class, 'throttle:60,1']`. `AuthenticateMcp` logs people in through the guard named by the new
   `ELASTIC_AUDIT_MCP_GUARD` setting, else `api` when the application defines it, else `sanctum`, and refuses every
   request with an error that says so when none of them is defined. Applications with an `api` guard keep using it. A
-  config published with 6.x still lists `auth:api`; see the
+  config published with 6.1.0 or 6.1.1 still lists `auth:api`; see the
   [Upgrade Guide](UPGRADE.md#medium-impact-the-mcp-route-picks-its-auth-guard).
 - `elastic-audit:health` reports an error when the MCP middleware names an auth guard that `config/auth.php` does not
   define, and names the guard the route uses. The installer lists the same under "What's left".
+
+## [6.1.1] - 2026-12-11
+
+No change to the package's PHP code, config, views or built dashboard assets.
+
+### Changed
+
+- CI uses `actions/setup-node` 7.2.0, and `package-lock.json` picks up newer versions of the asset build's dev
+  dependencies.
 
 ## [6.1.0] - 2026-12-07
 
@@ -691,7 +705,9 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.0...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...HEAD
+[6.1.2]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.1...v6.1.2
+[6.1.1]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.0...v6.1.1
 [6.1.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.0.0...v6.1.0
 [6.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.1...v6.0.0
 [5.3.1]: https://github.com/tsitsishvili/elastic-audit/compare/v5.3.0...v5.3.1

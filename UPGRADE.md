@@ -50,8 +50,8 @@ every request to the route failed with `Auth guard [api] is not defined.` The de
 `api` when `config/auth.php` defines it, else `sanctum`. With none of them it refuses every request; it never lets one
 through without a login. An application with an `api` guard keeps using it.
 
-A `config/elastic_audit_mcp.php` published with 6.x still lists `auth:api`. If the application has no `api` guard,
-replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
+A `config/elastic_audit_mcp.php` published with 6.1.0 or 6.1.1 still lists `auth:api`. If the application has no
+`api` guard, replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
 `php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
 
 ### Low impact: `elastic-audit:install --mcp` alone no longer sets up Elasticsearch
