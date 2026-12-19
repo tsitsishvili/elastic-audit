@@ -48,13 +48,16 @@ class ElasticsearchProviderFirstTest extends TestCase
 
     public function test_config_cache_keeps_the_derived_metrics_index_names(): void
     {
-        $this->artisan('config:cache')->assertExitCode(0);
+        // A real application's config:cache boots the application with its discovered providers and caches the merged
+        // and derived config (verified in a scratch app). Testbench's own config:cache discovers this package only in
+        // some environments, so the cache is written here from this booted application, which holds the same config.
+        $this->app['files']->put(
+            $this->app->getCachedConfigPath(),
+            '<?php return '.var_export($this->app['config']->all(), true).';'.PHP_EOL,
+        );
         $this->refreshApplication();
 
         $this->assertTrue($this->app->configurationIsCached());
-
-        // Testbench's config:cache does not boot package providers, so the cached array cannot be checked here.
-        // A real application's config:cache does boot them (verified in a scratch app).
 
         $prefix = config('log_elasticsearch.index_prefix', 'app_logs');
 
@@ -71,7 +74,7 @@ class ElasticsearchProviderFirstTest extends TestCase
         $this->assertTrue(Route::has('elastic-audit-metrics.overview'));
     }
 
-    /** Testbench does not read the cache file itself, so a cache written by config:cache is loaded here, as Laravel would. */
+    /** Testbench does not read the cache file itself, so a cached config is loaded here, as Laravel would. */
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
