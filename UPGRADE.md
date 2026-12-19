@@ -44,8 +44,10 @@ ship with audit-core; this package is the Elasticsearch metrics and profile stor
 that use the Elasticsearch driver: config keys, `.env` variables, commands, routes and job classes are as before. A
 new setting, `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`), selects the
 store; it is not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension. Performance monitoring is active
-only when metrics are enabled and a store is registered. The dashboard routes exist only then, and `elastic-audit:health`
-reports an error when metrics are enabled without a store. The guide is audit-core's [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+only when metrics are enabled and a store is registered. The Performance pages need that; trace search and the trace
+page stay available whenever the dashboard is enabled. `elastic-audit:health` reports an error when metrics are
+enabled without a store. The guide is audit-core's
+[METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 
 The performance overview view now receives `$overview` instead of `$data`. If you published the metrics views,
 republish them (`php artisan vendor:publish --tag=elastic-audit-views --force`) and apply your changes again.
@@ -81,6 +83,9 @@ if a deploy script relied on that.
   value. On Elasticsearch they still prune the same documents and exit non-zero on the same failures. The Laravel log
   entries for each retention value remain, prefixed with the store's class name (`ElasticsearchHttpLogStore`,
   `ElasticsearchActivityLogStore`) instead of the command's.
+- `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` also print one `Deleted N records.` line, with no
+  per-retention lines, and report a failure with a different message (`Failed to prune metrics: <error>` or
+  `Failed to prune profiles: <error>`).
 - `http-logs:create-index`, `activity-logs:create-index`, `http-logs:rollover` and `activity-logs:rollover` print that
   there is no Elasticsearch index and exit 0 when their subsystem uses another driver.
   `elastic-audit:lifecycle-policy` does the same when no enabled subsystem stores logs in Elasticsearch and metrics are

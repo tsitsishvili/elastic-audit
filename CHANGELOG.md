@@ -66,9 +66,11 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   health checks. This package keeps the Elasticsearch metrics and profile stores, mappings, index and rollover
   commands, lifecycle and the Elasticsearch metrics health checks. Config keys, `.env` variables, commands, routes and
   job classes are unchanged; the one new key is `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`, default
-  `elasticsearch`). The guide moved to audit-core's [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+  `elasticsearch`). The guide moved to audit-core's
+  [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 - Performance monitoring is available only when metrics are enabled and a store is registered for the metrics driver;
-  otherwise it is off, the dashboard and trace routes are not registered, and `elastic-audit:health` reports an error.
+  otherwise it is off and `elastic-audit:health` reports an error. The Performance pages need APM to be available;
+  trace search and the trace page stay available whenever the dashboard is enabled.
 - The performance overview view receives `$overview` (a `MetricsOverview`) instead of `$data`; republish published
   metrics views with `elastic-audit-views`.
 

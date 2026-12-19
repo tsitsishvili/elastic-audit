@@ -6,9 +6,10 @@ Before contributing, read the [Coding Standards](CODING_STANDARDS.md).
 
 ## About this repository
 
-`tsitsishvili/elastic-audit` is the Elasticsearch storage driver of Elastic Audit, plus application performance
-monitoring. The logging API, redaction, queued writes, dashboards, MCP server, installer, health command and the test
-kit live in [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core); the database driver is
+`tsitsishvili/elastic-audit` is the Elasticsearch storage driver of Elastic Audit. It provides the Elasticsearch
+metrics and profile store behind audit-core's application performance monitoring. The logging API, redaction, queued
+writes, dashboards, MCP server, installer, health command and the test kit live in
+[`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core); the database driver is
 [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database). Each is its own repository.
 
 - A change the driver needs from core, such as a new contract method or a shared data object, goes to audit-core first

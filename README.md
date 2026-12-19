@@ -9,8 +9,8 @@ with the secrets removed before anything is stored.**
 
 `tsitsishvili/elastic-audit` is built on [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core), which
 holds capture, redaction, the queued jobs, the dashboards and the MCP server. This package stores HTTP logs and
-activity logs in Elasticsearch 8 or 9, manages their indexes and lifecycle policy, and also ships application
-performance monitoring (APM): metrics, traces and profiles, stored in Elasticsearch whichever driver the logs use.
+activity logs in Elasticsearch 8 or 9, manages their indexes and lifecycle policy, and provides the Elasticsearch
+metrics and profile store behind audit-core's application performance monitoring (APM), whichever driver the logs use.
 
 ![A payment request as the application sent it, and the same request as Elastic Audit stored it](art/redaction.png)
 
@@ -106,9 +106,9 @@ credentials are not sent over plain HTTP. Add `--json` for deployment automation
 
 Application performance monitoring (capture, configuration, the Performance dashboard, trace search and profiles) is a
 core feature and needs a metrics store; this package is that store, in Elasticsearch. It is optional and off by default;
-see audit-core's [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) for what is captured and how to configure it. The driver is
-`ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP
-profiler extension.
+see audit-core's [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) for what is
+captured and how to configure it. The driver is `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not
+`ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler extension.
 
 - `<index_prefix>_metrics` holds transactions and spans; `<index_prefix>_profiles` holds sampled PHP call stacks linked
   to their transaction. Both use the connection in `config/log_elasticsearch.php`, with the aliases from
@@ -139,8 +139,8 @@ profiler extension.
 
 [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) is the other storage driver. It stores
 logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+ and does not need the Elasticsearch client. Metrics,
-profiles and the trace page need a metrics store, and today this package is the only one, whichever driver the logs use. Records are never moved between stores:
-switching a subsystem to another driver starts it on an empty store.
+profiles and the Performance pages need a metrics store, and today this package is the only one, whichever driver the
+logs use. Records are never moved between stores: switching a subsystem to another driver starts it on an empty store.
 
 ## Project Documents
 
