@@ -44,7 +44,8 @@ The package registers the route itself at `/mcp/elastic-audit` (`path` in the co
 php artisan elastic-audit:health
 ```
 
-The health command reports the MCP route, or an error if MCP is enabled but `laravel/mcp` is not installed.
+The health command reports the MCP route and the auth guard it uses, or an error if MCP is enabled but `laravel/mcp`
+is not installed or the route has no auth guard it can use. See [Login](#login-oauth-for-claude-and-chatgpt).
 
 ## Who can use it
 
@@ -93,10 +94,23 @@ Elastic Audit does not log anyone in. Your application owns authentication, and 
 `elastic_audit_mcp.middleware`, by default:
 
 ```php
-'middleware' => ['auth:api', 'throttle:60,1'],
+'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
 ```
 
-The Claude and ChatGPT apps connect to remote MCP servers over OAuth, so for them `auth:api` has to be backed by
+`AuthenticateMcp` is Laravel's `auth` middleware with the guard picked for you, in this order:
+
+1. the guard named by `ELASTIC_AUDIT_MCP_GUARD` (`guard` in the config), when it is set;
+2. `api`, when `config/auth.php` defines it, as it does with Passport (below);
+3. `sanctum`, when Laravel Sanctum is installed.
+
+If none of them is defined, the route stays closed: every request fails with a server error that says so, and
+`php artisan elastic-audit:health` reports it. Name a guard from `config/auth.php` to fix it:
+
+```dotenv
+ELASTIC_AUDIT_MCP_GUARD=sanctum
+```
+
+The Claude and ChatGPT apps connect to remote MCP servers over OAuth, so for them the guard has to be backed by
 [Laravel Passport](https://laravel.com/docs/passport):
 
 ```bash
@@ -126,15 +140,20 @@ Requiring Passport's `mcp:use` scope is optional. To make the server accept only
 `scope` middleware:
 
 ```php
-'middleware' => ['auth:api', 'scope:mcp:use', 'throttle:60,1'],
+'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'scope:mcp:use', 'throttle:60,1'],
 ```
 
 `Mcp::oauthRoutes()` registers the `mcp:use` scope with Passport, and the `scope` middleware alias must be registered
 in your application (Passport's scope middleware; see the Passport documentation for its class). If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that call
 replaces the registered scopes.
 
-Developer tools such as Claude Code can use a personal token instead. Sanctum tokens work if you set the middleware to
-`['auth:sanctum', 'throttle:60,1']`.
+Developer tools such as Claude Code can use a personal token instead. In an application that has Sanctum and no `api`
+guard, `AuthenticateMcp` already uses `sanctum`, so Sanctum tokens work without a change. Where both guards exist, set
+`ELASTIC_AUDIT_MCP_GUARD=sanctum`.
+
+You can also list Laravel's own middleware instead, for example `['auth:sanctum', 'throttle:60,1']`. Name only guards
+that `config/auth.php` defines: Laravel answers every request with a server error otherwise, and
+`elastic-audit:health` reports the guard.
 
 Set `middleware` to `[]` only if you know what you are doing. With nobody logged in, the default gate denies every
 source outside `local`, so no tool is registered. Your own `auth` callback sees a request without a user and is
@@ -256,7 +275,8 @@ Two things to know:
 | --------------------- | ----------------------------------- | ------------------------------------------------------------------------ |
 | `enabled`             | `ELASTIC_AUDIT_MCP_ENABLED`, `false` | Register the route. Needs `laravel/mcp`.                                 |
 | `path`                | `mcp/elastic-audit`                 | Route path.                                                              |
-| `middleware`          | `['auth:api', 'throttle:60,1']`     | Middleware around the route. Your application owns login.                |
+| `guard`               | `ELASTIC_AUDIT_MCP_GUARD`, empty    | The guard `AuthenticateMcp` uses. Empty: `api` if defined, else `sanctum`. |
+| `middleware`          | `[AuthenticateMcp::class, 'throttle:60,1']` | Middleware around the route. Your application owns login.        |
 | `include_http_bodies` | `ELASTIC_AUDIT_MCP_INCLUDE_HTTP_BODIES`, `false` | Let `get_event` return HTTP request and response bodies.    |
 
 ## Troubleshooting
@@ -266,6 +286,12 @@ Two things to know:
 - **The assistant connects but sees no tools.** No source is both captured and allowed for that person. Check the
   capture flags and your `ElasticAuditMcp::auth` callback. Outside `local`, nothing is allowed until you register one.
 - **Only some tools appear.** That is intended: tools follow the sources the person may read.
-- **401 when connecting.** The `auth:api` guard is not backed by Passport (or Sanctum with the matching middleware), or
-  the OAuth routes are missing from `routes/ai.php`.
+- **500 with `Auth guard [api] is not defined.`** The middleware names a guard that `config/auth.php` does not define.
+  A config published with 6.1.0 lists `auth:api`, which fails this way in an application that logs in with Sanctum.
+  Replace `auth:api` with `\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class` or with a guard the
+  application has, such as `auth:sanctum`. `php artisan elastic-audit:health` names the guard.
+- **500 with `Elastic Audit MCP: no auth guard for the route`.** The application defines neither an `api` nor a
+  `sanctum` guard. Set `ELASTIC_AUDIT_MCP_GUARD` to a guard from `config/auth.php`.
+- **401 when connecting.** The token is not one the route's guard accepts (`elastic-audit:health` shows which guard that
+  is), the guard is not backed by Passport for Claude and ChatGPT, or the OAuth routes are missing from `routes/ai.php`.
 - **"Elastic Audit could not read its log store."** Elasticsearch failed. The cause is in the Laravel log.

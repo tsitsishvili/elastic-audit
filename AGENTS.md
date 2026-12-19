@@ -79,7 +79,9 @@ All use the shared connection from `config/log_elasticsearch.php`. Enable only t
 - The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
   a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
-  never enable `include_http_bodies` without being asked. See `MCP.md`.
+  never enable `include_http_bodies` without being asked. Its route logs people in through `AuthenticateMcp`
+  (`ELASTIC_AUDIT_MCP_GUARD`, else the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only
+  guards that `config/auth.php` defines. See `MCP.md`.
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. Add `--json` for deployment
   automation. Use `--all` only when aliases for
   disabled subsystems have also been provisioned and should be checked. Install the lifecycle policy before creating

@@ -899,7 +899,24 @@ class ElasticAuditHealthCommand extends Command
             return true;
         }
 
-        $this->recordSuccess('MCP: server registered at /'.trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/').'.');
+        $auth = ElasticAuditMcp::routeAuth();
+
+        foreach ($auth['problems'] as $problem) {
+            $this->recordError("MCP: {$problem}");
+        }
+
+        if ($auth['problems'] !== []) {
+            return true;
+        }
+
+        if ($auth['guards'] === []) {
+            $this->recordInfo('MCP: elastic_audit_mcp.middleware has no auth middleware, so only ElasticAuditMcp::auth() decides who gets in.');
+        }
+
+        $this->recordSuccess(
+            'MCP: server registered at /'.trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/')
+            .($auth['guards'] === [] ? '' : ' (auth guard: '.implode(', ', $auth['guards']).')').'.',
+        );
 
         return false;
     }

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The MCP route no longer fails with `Auth guard [api] is not defined.` in applications without an `api` guard, such as
+  those that log in with Sanctum. The default `elastic_audit_mcp.middleware` is now
+  `[AuthenticateMcp::class, 'throttle:60,1']`. `AuthenticateMcp` logs people in through the guard named by the new
+  `ELASTIC_AUDIT_MCP_GUARD` setting, else `api` when the application defines it, else `sanctum`, and refuses every
+  request with an error that says so when none of them is defined. Applications with an `api` guard keep using it. A
+  config published with 6.1.0 still lists `auth:api`; see the [Upgrade Guide](UPGRADE.md#upgrading-from-610).
+- `elastic-audit:health` reports an error when the MCP middleware names an auth guard that `config/auth.php` does not
+  define, and names the guard the route uses. The installer lists the same under "What's left".
+
 ## [6.1.0] - 2026-12-07
 
 This minor release adds a guided installer and an optional MCP server. No default, stored value or mapping changes; see
