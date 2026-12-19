@@ -43,7 +43,7 @@ To work against a local checkout of audit-core instead of its tag, keep a gitign
 ```
 
 The `versions` option is needed because a checkout on a topic branch reads as `dev-<branch>`, which does not satisfy
-`^1.1`.
+`^1.1.1`.
 
 ```bash
 COMPOSER=composer.local.json composer update
