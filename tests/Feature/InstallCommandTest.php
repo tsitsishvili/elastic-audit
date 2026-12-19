@@ -408,6 +408,37 @@ class InstallCommandTest extends TestCase
             ->assertExitCode(0);
     }
 
+    public function test_next_steps_name_the_mcp_auth_guard(): void
+    {
+        config(['auth.guards.sanctum' => ['driver' => 'session', 'provider' => 'users']]);
+
+        $this->artisan('elastic-audit:install', ['--mcp' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('MCP server: people log in through the sanctum auth guard. Claude and ChatGPT log in over OAuth, which needs Passport. See MCP.md#login-oauth-for-claude-and-chatgpt')
+            ->doesntExpectOutputToContain('ELASTIC_AUDIT_MCP_GUARD')
+            ->assertExitCode(0);
+    }
+
+    public function test_next_steps_say_when_no_mcp_auth_guard_can_be_chosen(): void
+    {
+        $this->artisan('elastic-audit:install', ['--mcp' => true, '--no-elasticsearch' => true])
+            ->expectsOutputToContain('MCP server: no auth guard for the route: config/auth.php defines neither an api nor a sanctum guard. Set ELASTIC_AUDIT_MCP_GUARD to one of its guards. See MCP.md#login-oauth-for-claude-and-chatgpt')
+            ->doesntExpectOutputToContain('people log in through')
+            ->assertExitCode(0);
+    }
+
+    public function test_next_steps_list_an_mcp_guard_problem_once_when_health_already_reported_it(): void
+    {
+        $this->fakeCluster();
+        // A faked console would also swallow the JSON health report the installer reads, so use a real one.
+        $this->withoutMockingConsoleOutput();
+
+        $this->assertSame(0, Artisan::call('elastic-audit:install', ['--mcp' => true, '--no-interaction' => true]));
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('  - Health: MCP: no auth guard for the route', $output);
+        $this->assertStringNotContainsString('MCP server: no auth guard for the route', $output);
+    }
+
     protected function defineEnvironment($app): void
     {
         $this->directory = sys_get_temp_dir().'/elastic-audit-install-'.bin2hex(random_bytes(6));

@@ -5,6 +5,29 @@ For the full list of changes see the [Changelog](CHANGELOG.md).
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 6.1.0 or 6.1.1
+
+Only applications that enabled the MCP server are affected. No default of the audit logs, stored value or mapping
+changed.
+
+### Medium impact: the MCP route picks its auth guard
+
+The default `elastic_audit_mcp.middleware` was `['auth:api', 'throttle:60,1']`. In an application without an `api`
+guard, for example one that logs in with Sanctum, every request to the route failed with
+`Auth guard [api] is not defined.` The default is now:
+
+```php
+'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
+```
+
+`AuthenticateMcp` uses the guard named by `ELASTIC_AUDIT_MCP_GUARD`, else `api` when `config/auth.php` defines it, else
+`sanctum`. With none of them it refuses every request; it never lets one through without a login. An application with
+an `api` guard keeps using it.
+
+A `config/elastic_audit_mcp.php` published with 6.1.0 or 6.1.1 still lists `auth:api`. If the application has no
+`api` guard, replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
+`php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
+
 ## Upgrading from 6.0.0
 
 6.1.0 is a minor release, so an existing `^6.0` constraint picks it up with
