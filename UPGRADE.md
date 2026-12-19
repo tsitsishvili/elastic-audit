@@ -676,9 +676,12 @@ behind a TLS-terminating proxy that does not forward the original request scheme
 No action is required. The package now ships Laravel Boost guidelines, an `elastic-audit-development` Agent Skill, and
 a standalone `AGENTS.md` guide. Nothing is enabled automatically and no runtime behavior changes.
 
-To use them, see [AI Agents](https://github.com/tsitsishvili/audit-core/blob/main/README.md#ai-agents). Applications using Laravel Boost can run
-`php artisan boost:update --discover` and select `tsitsishvili/elastic-audit (guidelines, skills)`. Applications not
-using Boost can read `vendor/tsitsishvili/elastic-audit/AGENTS.md` directly, or run:
+As of 7.0 these resources ship in `tsitsishvili/audit-core` (guidelines, the `elastic-audit-development` skill and
+`AGENTS.md`; see its [AGENTS.md](https://github.com/tsitsishvili/audit-core/blob/main/AGENTS.md)), and this package adds
+an Elasticsearch guideline. Applications using Laravel Boost can run `php artisan boost:update --discover` and select
+`tsitsishvili/audit-core (guidelines, skills)`; Boost does not scan transitive dependencies, so require
+`tsitsishvili/audit-core` directly if only a driver is in `composer.json`. Applications not using Boost can read
+`vendor/tsitsishvili/audit-core/AGENTS.md` directly, or run:
 
 ```bash
 php artisan vendor:publish --tag=elastic-audit-ai

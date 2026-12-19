@@ -38,7 +38,6 @@ php artisan elastic-audit:install
 Composer installs `tsitsishvili/audit-core` with it. The installer asks which features to enable, publishes the config
 files, writes `.env`, creates the lifecycle policy and the missing indexes, and ends with what is left to do. Run a
 queue worker for the logs queue afterwards. For the installer's options and the manual steps, see audit-core's
-[README](https://github.com/tsitsishvili/audit-core/blob/main/README.md) and
 [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#installation).
 
 Requirements:
@@ -111,8 +110,10 @@ error messages. See the [Metrics Guide](METRICS.md).
 
 ## Features documented in audit-core
 
-- [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md): what Elastic Audit is, the installer,
-  storage drivers, requirements and AI agent resources.
+- [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md): what audit-core is, its install, and the
+  config files and settings of HTTP logs, activity logs and the MCP server.
+- [AGENTS.md](https://github.com/tsitsishvili/audit-core/blob/main/AGENTS.md): the guide for AI coding agents
+  integrating Elastic Audit, with the rules, examples and safety invariants.
 - [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md): logging outgoing requests and
   incoming callbacks, redaction, sampling, dashboards, queues and troubleshooting.
 - [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md): manual logging, the
