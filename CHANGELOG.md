@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.3] - 2026-12-19
+
+This patch release closes three ways performance monitoring could store a secret: in a query statement, a scheduled
+task's fingerprint and an outbound request path. No default or mapping changes, but some stored metric values do; see
+the [Upgrade Guide](UPGRADE.md#upgrading-from-612).
+
+### Security
+
+- Captured query statements no longer show a literal's contents on a MySQL connection with `NO_BACKSLASH_ESCAPES` in its
+  `sql_mode` or a PostgreSQL server with `standard_conforming_strings` off. Capture reads a MySQL connection's `modes`
+  (or `strict`, for which Laravel sets its own modes) to tell whether a backslash escapes. When that stays unknown
+  (neither is configured, or a combination mode such as `ORACLE` is, and always on PostgreSQL) and a backslash before a
+  quote makes the two readings differ, or when a quote or block comment never closes under the reading used, the
+  statement keeps only its leading keyword, and its fingerprint is taken from that keyword. A backslash no longer
+  escapes the closing backtick of an identifier.
+- A scheduled task's fingerprint is now an HMAC of its description or command under a key derived from `APP_KEY`, not a
+  plain SHA-256 that anyone reading the metrics could use to confirm a guess at a command holding a secret. Fingerprints
+  stay stable while `APP_KEY` does and change when it is rotated. Without an application key no fingerprint is stored.
+- Outbound HTTP paths now replace more token-like segments with `{id}`: random-looking letters without digits
+  (`/reset/VjlceNaSrIVR`), segments shorter than eight characters that mix letters and digits (`/s/x9Kq2`), and dates.
+  A short name with one number in it (`v2`, `oauth2`, `i18n`) and camelCase method names (`getChatId`) are kept. `;`
+  matrix parameters (`;jsessionid=...`) are dropped from every segment.
+
 ## [6.1.2] - 2026-12-19
 
 This patch release fixes the MCP route in applications without an `api` auth guard. No default of the audit logs,
@@ -647,7 +670,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...HEAD
+[6.1.3]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...v6.1.3
 [6.1.2]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.1...v6.1.2
 [6.1.1]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.0...v6.1.1
 [6.1.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.0.0...v6.1.0
