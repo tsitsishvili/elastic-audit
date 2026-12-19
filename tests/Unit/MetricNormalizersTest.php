@@ -181,4 +181,55 @@ class MetricNormalizersTest extends TestCase
             $normalizer->normalize('https://crm.example.test/users/jane@example.test/orders')['path'],
         );
     }
+
+    public function test_endpoint_normalizer_masks_tokens_with_or_without_digits_however_short(): void
+    {
+        $normalizer = new EndpointNormalizer;
+        $paths      = [
+            // Letters only: mixed case that is not camelCase, and a run of consonants no word has.
+            '/reset/VjlceNaSrIVR'     => '/reset/{id}',
+            '/invite/kpFTkUvekbfl'    => '/invite/{id}',
+            '/share/kxqzvbnmwrtplkjh' => '/share/{id}',
+            // Shorter than eight characters.
+            '/s/x9Kq2'                 => '/s/{id}',
+            '/codes/aB3x'              => '/codes/{id}',
+            '/commits/7f3a9c2'         => '/commits/{id}',
+            '/days/2026-12-19/summary' => '/days/{id}/summary',
+            // A name with one number in it, once it is eight characters long.
+            '/users/jdoe1987/orders' => '/users/{id}/orders',
+            // An email is no less an email for being percent-encoded.
+            '/users/jane%40example.test/orders' => '/users/{id}/orders',
+        ];
+
+        foreach ($paths as $path => $expected) {
+            $this->assertSame($expected, $normalizer->normalize('https://api.example.test'.$path)['path'], $path);
+        }
+    }
+
+    public function test_endpoint_normalizer_drops_matrix_parameters(): void
+    {
+        $this->assertSame(
+            '/files/download',
+            (new EndpointNormalizer)->normalize('https://api.example.test/files;jsessionid=sessionvalue/download')['path'],
+        );
+    }
+
+    public function test_endpoint_normalizer_keeps_route_words(): void
+    {
+        $normalizer = new EndpointNormalizer;
+        $paths      = [
+            '/v1/oauth2/token',
+            '/api/v2/i18n/k8s/2fa/x509/sha256',
+            '/bot/getChatAdministrators/answerCallbackQuery/getChatId',
+            '/.well-known/openid-configuration',
+            '/docs/internationalization/strengths/rhythms',
+            '/static/index.html/robots.txt',
+            '/macOS/iOS/GraphQL/YouTube/OAuth/URLs/https',
+            '/payment_intents/how-to-reset-your-password',
+        ];
+
+        foreach ($paths as $path) {
+            $this->assertSame($path, $normalizer->normalize('https://api.example.test'.$path)['path']);
+        }
+    }
 }

@@ -238,8 +238,10 @@ with ordinary backslashes.
 - HTTP bodies, headers, query strings, URL credentials, exception messages, audit identifiers, mail subjects,
   recipients, notification payloads, cache keys, Redis arguments, and scheduled command text are not captured.
 - Resolved route templates/names are captured; unmatched requests use the constant `unmatched` label.
-- Outbound paths normalize common dynamic identifiers. Disable `capture.outgoing_http.include_path` when static path
-  segments can still contain sensitive application data.
+- Outbound paths replace segments that look like identifiers or tokens (numbers, UUIDs, hex, emails, letters mixed
+  with digits, and random-looking letters) with `{id}` and drop `;` matrix parameters. This is a heuristic: a short
+  token can still read like a word. Disable `capture.outgoing_http.include_path` when path segments can contain
+  sensitive application data.
 - Scheduled task descriptions/commands are stored only as a fingerprint by default: an HMAC under a key derived from
   `APP_KEY`, so it changes when the key does and is absent without one. `scheduled_tasks.include_description=true` is an
   explicit data-storage decision and should be security-reviewed.

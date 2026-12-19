@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scheduled task's fingerprint is now an HMAC of its description or command under a key derived from `APP_KEY`, not a
   plain SHA-256 that anyone reading the metrics could use to confirm a guess at a command holding a secret. Fingerprints
   stay stable while `APP_KEY` does and change when it is rotated. Without an application key no fingerprint is stored.
+- Outbound HTTP paths now replace more token-like segments with `{id}`: random-looking letters without digits
+  (`/reset/VjlceNaSrIVR`), segments shorter than eight characters that mix letters and digits (`/s/x9Kq2`), and dates.
+  A short name with one number in it (`v2`, `oauth2`, `i18n`) and camelCase method names (`getChatId`) are kept. `;`
+  matrix parameters (`;jsessionid=...`) are dropped from every segment.
 
 ## [6.1.2] - 2026-12-19
 
