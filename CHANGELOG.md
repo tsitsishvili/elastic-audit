@@ -18,9 +18,6 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
 - The HTTP and activity overview views read summary objects from the storage driver instead of raw Elasticsearch
   aggregations. Views published from 6.x show zeros and empty charts on those pages; republish them with
   `php artisan vendor:publish --tag=elastic-audit-views --force`.
-- The performance dashboard's views are published by the Elasticsearch driver's service provider. A
-  `vendor:publish --provider` run for the core provider no longer includes them; `--tag=elastic-audit-views` still
-  publishes every view.
 - `elastic-audit:install --mcp` on its own no longer creates the lifecycle policy or reports health. Storage setup
   runs only for activity logs, HTTP logs, metrics and profiles.
 

@@ -1,5 +1,3 @@
-# CI installs tsitsishvili/audit-core from Packagist and needs a v1.x release of it that includes the test kit
-# (1.1.x, minimum-stability is dev until 1.1.0 is tagged), so this workflow stays red until audit-core's v1.x is published.
 name: Tests
 
 on:

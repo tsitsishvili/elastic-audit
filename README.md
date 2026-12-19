@@ -132,8 +132,8 @@ switching a subsystem to another driver starts it on an empty store.
 - [Changelog](CHANGELOG.md)
 - [Upgrade Guide](UPGRADE.md)
 - [Security Policy and Threat Model](SECURITY.md)
-- [Contributing](CONTRIBUTING.md)
-- [Coding Standards](CODING_STANDARDS.md)
+- [Contributing](https://github.com/tsitsishvili/elastic-audit/blob/main/CONTRIBUTING.md)
+- [Coding Standards](https://github.com/tsitsishvili/elastic-audit/blob/main/CODING_STANDARDS.md)
 
 ## Versioning
 

@@ -32,8 +32,8 @@ and empty charts. If you published the views, republish them and apply your chan
 php artisan vendor:publish --tag=elastic-audit-views --force
 ```
 
-Use the tag rather than `--provider`: the performance dashboard's views now come from the Elasticsearch driver's own
-service provider, so publishing by the core provider leaves them out. Applications that never published the views have
+The `elastic-audit-views` tag and the core provider publish every view, the performance dashboard's metrics views
+included: they live in audit-core's `resources/views/metrics`. Applications that never published the views have
 nothing to do.
 
 ### Medium impact: the MCP route picks its auth guard
@@ -81,11 +81,22 @@ instead of "Failed to query Elasticsearch. …" when the store cannot be read, a
 activity rows cannot be read. The rest of the performance dashboard keeps its wording, and the notice is labelled
 "Storage error:" instead of "Elasticsearch error:".
 
+### Low impact: Laravel Boost guidelines and skill
+
+Applications using Laravel Boost lose the core guideline and the `elastic-audit-development` skill until
+`tsitsishvili/audit-core` is a direct dependency: 6.x shipped them itself, and Boost reads only direct entries in
+`composer.json`, not transitive dependencies. Require it, then pick the resources up again:
+
+```bash
+composer require tsitsishvili/audit-core
+php artisan boost:update --discover
+```
+
 ### Optional: store a subsystem in a database
 
 The database driver is a separate package, `tsitsishvili/audit-database`, for MySQL 8+, MariaDB 10.6+, PostgreSQL 13+
 or SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move HTTP logs, activity logs or both,
-first install it next to this package: `composer require tsitsishvili/audit-database:^1.0`. Then:
+first install it next to this package: `composer require tsitsishvili/audit-database:^1.1`. Then:
 
 1. Set the driver in `.env`, and point `AUDIT_DB_CONNECTION` at a dedicated connection from `config/database.php`, so
    audit writes never share the application's transactions or load. Without it, the tables go on the default
@@ -123,7 +134,7 @@ Elasticsearch.
 and needs the Elasticsearch driver and its connection whichever driver the logs use.
 
 An application that stores both subsystems in a database and does not use performance monitoring can replace
-`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.0`, which leaves out the Elasticsearch client (the
+`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.1`, which leaves out the Elasticsearch client (the
 two have their own version lines). The Elasticsearch commands (`*:create-index`, `*:rollover`,
 `elastic-audit:lifecycle-policy`) go with it, so remove them from deploy scripts first.
 
