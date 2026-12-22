@@ -7,23 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Requires `tsitsishvili/audit-core` ^1.2, whose installer can fetch this driver.
-
-### Fixed
-
-- A record nested deeper than JSON's default depth of 512 levels, which an HTTP body of 511 levels makes, was never
-  sent, and neither were the records in the same bulk: the Elasticsearch client refused to encode it. A stored record
-  with a body 506 to 510 levels deep made `find()` of it and every page of results it was on fail, because the client
-  could not decode the search response. The package now encodes documents and decodes search responses itself, up to
-  1,000 levels deep, which is the most Elasticsearch accepts. A record that still cannot be sent, because it is deeper
-  than that or holds `INF` or `NAN`, is stored without those parts: what lies past 64 levels becomes a note and the
-  numbers become their names. The records sent with it are stored whole.
-
-## [7.0.0] - 2026-12-17
+## [7.0.0] - 2026-12-22
 
 HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is now the
 Elasticsearch driver of a shared core. An application that keeps its logs in Elasticsearch upgrades without code or config changes; only
 customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md#upgrading-from-6x).
+
+Requires `tsitsishvili/audit-core` ^1.2, whose installer can fetch this driver.
 
 ### Breaking
 
@@ -48,8 +38,8 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
 - Separate repositories with their own 1.x version line: `tsitsishvili/audit-core` (capture, redaction, queued jobs,
   dashboards, MCP server, installer, health command and the test kit) and `tsitsishvili/audit-database` (the database
   driver, without the Elasticsearch client). `tsitsishvili/elastic-audit` is now the Elasticsearch driver, with index
-  management and performance monitoring, and requires `tsitsishvili/audit-core:^1.1.1`, the first core release with
-  6.1.3's security fixes. Every class keeps its name and namespace.
+  management and performance monitoring, and requires `tsitsishvili/audit-core:^1.2`, which includes 6.1.3's security
+  fixes. Every class keeps its name and namespace.
 - `elastic-audit:install` asks where HTTP logs and activity logs should be stored when both drivers are installed, and
   takes `--http-driver=` and `--activity-driver=`. A non-interactive re-run keeps the configured driver. For the
   database it publishes the config and migrations, never twice, and asks before running `php artisan migrate`; a
@@ -85,6 +75,16 @@ customized dashboard views need republishing. See the [Upgrade Guide](UPGRADE.md
   trace search and the trace page stay available whenever the dashboard is enabled.
 - The performance overview view receives `$overview` (a `MetricsOverview`) instead of `$data`; republish published
   metrics views with `elastic-audit-views`.
+
+### Fixed
+
+- A record nested deeper than JSON's default depth of 512 levels, which an HTTP body of 511 levels makes, was never
+  sent, and neither were the records in the same bulk: the Elasticsearch client refused to encode it. A stored record
+  with a body 506 to 510 levels deep made `find()` of it and every page of results it was on fail, because the client
+  could not decode the search response. The package now encodes documents and decodes search responses itself, up to
+  1,000 levels deep, which is the most Elasticsearch accepts. A record that still cannot be sent, because it is deeper
+  than that or holds `INF` or `NAN`, is stored without those parts: what lies past 64 levels becomes a note and the
+  numbers become their names. The records sent with it are stored whole.
 
 ## [6.1.3] - 2026-12-19
 
@@ -749,7 +749,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...HEAD
+[7.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...v7.0.0
 [6.1.3]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...v6.1.3
 [6.1.2]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.1...v6.1.2
 [6.1.1]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.0...v6.1.1
