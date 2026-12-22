@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Unit\Elasticsearch;
 
 use Tsitsishvili\ElasticAudit\Dashboard\ActivityDashboardQuery;
+use Tsitsishvili\ElasticAudit\Records\ActivityLogRecord;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogIndexer;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogStore;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Support\ElasticsearchRetentionPruner;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\RecordedElasticsearch;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class ElasticsearchActivityLogStoreTest extends TestCase
@@ -106,7 +109,81 @@ class ElasticsearchActivityLogStoreTest extends TestCase
         $this->assertCount(2, $client->deleteCalls);
     }
 
-    private function store(FakeLogElasticsearchClient $client): ElasticsearchActivityLogStore
+    public function test_a_change_as_deep_as_json_decodes_is_sent_and_read(): void
+    {
+        // What json_decode() reads of a JSON attribute by default: 511 levels, which the record holds three levels down.
+        $value = ['ok' => true];
+
+        for ($level = 1; $level < 511; $level++) {
+            $value = ['next' => $value];
+        }
+
+        $deep   = LogDataFactory::activity(['changes' => ['settings' => ['old' => null, 'new' => $value]]]);
+        $other  = LogDataFactory::activity();
+        $record = ActivityLogRecord::fromData($deep);
+
+        $elasticsearch = new RecordedElasticsearch(
+            '{"errors":false,"items":[]}',
+            '{"_id":"deep","result":"updated"}',
+            RecordedElasticsearch::hits($record),
+            RecordedElasticsearch::hits(ActivityLogRecord::fromData($other), $record),
+        );
+        $store = $this->store($elasticsearch->client);
+
+        $store->writeMany([$other, $deep]);
+        $store->write($deep);
+
+        $this->assertCount(2, $elasticsearch->sent());
+
+        [$bulk, $index] = $elasticsearch->sent();
+        $lines          = explode("\n", $bulk);
+
+        // Compared with ===, because a failed assertSame() would print both.
+        $this->assertCount(5, $lines);
+        $this->assertSame(ActivityLogRecord::fromData($other), RecordedElasticsearch::decoded($lines[1]));
+        $this->assertTrue($record === RecordedElasticsearch::decoded($lines[3]), 'The bulk did not hold the record with a deep change as written.');
+        $this->assertTrue($record === RecordedElasticsearch::decoded($index), 'The record with a deep change was not sent as written.');
+
+        $found = $store->find($deep->eventId);
+        $page  = $store->search([]);
+
+        $this->assertTrue($record + ['_id' => $deep->eventId] === $found, 'The record with a deep change did not read back as written.');
+        $this->assertSame(2, $page['total']);
+        $this->assertSame($other->eventId, $page['hits'][0]['event_id']);
+        $this->assertTrue($record + ['_id' => $deep->eventId] === $page['hits'][1], 'The page did not hold the record with a deep change as written.');
+    }
+
+    public function test_a_record_json_cannot_hold_is_sent_without_those_parts_and_the_batch_is_sent(): void
+    {
+        $before  = LogDataFactory::activity();
+        $numbers = LogDataFactory::activity([
+            'action'   => 'rate.updated',
+            'changes'  => ['rate' => ['old' => 1.5, 'new' => NAN]],
+            'metadata' => ['ratio' => INF, 'floor' => -INF],
+        ]);
+        $after = LogDataFactory::activity();
+
+        $elasticsearch = new RecordedElasticsearch('{"errors":false,"items":[]}');
+
+        $this->store($elasticsearch->client)->writeMany([$before, $numbers, $after]);
+
+        $this->assertCount(1, $elasticsearch->sent());
+
+        $lines = explode("\n", $elasticsearch->sent()[0]);
+
+        $this->assertCount(7, $lines);
+        $this->assertSame(ActivityLogRecord::fromData($before), RecordedElasticsearch::decoded($lines[1]));
+        $this->assertSame(ActivityLogRecord::fromData($after), RecordedElasticsearch::decoded($lines[5]));
+
+        $expected             = ActivityLogRecord::fromData($numbers);
+        $expected['changes']  = ['rate' => ['old' => 1.5, 'new' => 'NAN']];
+        $expected['metadata'] = ['ratio' => 'INF', 'floor' => '-INF'];
+
+        $this->assertSame(['index' => ['_index' => 'test_write', '_id' => $numbers->eventId]], RecordedElasticsearch::decoded($lines[2]));
+        $this->assertSame($expected, RecordedElasticsearch::decoded($lines[3]));
+    }
+
+    private function store(LogElasticsearchClientInterface $client): ElasticsearchActivityLogStore
     {
         return new ElasticsearchActivityLogStore(
             new ActivityLogIndexer($client, 'test_write'),

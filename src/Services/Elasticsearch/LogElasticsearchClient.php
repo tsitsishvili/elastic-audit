@@ -9,7 +9,12 @@ use Elastic\Transport\Exception\NoNodeAvailableException;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
+use Tsitsishvili\ElasticAudit\Support\ElasticsearchJson;
 
+/**
+ * The Elasticsearch PHP client as this driver uses it. Documents go to the client as JSON text and search responses
+ * are read from their text, because the client's own encoding and decoding stop at 512 levels (see ElasticsearchJson).
+ */
 class LogElasticsearchClient implements LogElasticsearchClientInterface, LogElasticsearchSchemaInspectorInterface
 {
     public function __construct(
@@ -30,7 +35,7 @@ class LogElasticsearchClient implements LogElasticsearchClientInterface, LogElas
     public function index(array $params): void
     {
         try {
-            $this->client->index($params);
+            $this->client->index($this->encoded($params, ElasticsearchJson::document(...)));
         } catch (Throwable $e) {
             $this->logError('LogES: index failed', $e);
 
@@ -41,7 +46,7 @@ class LogElasticsearchClient implements LogElasticsearchClientInterface, LogElas
     public function bulk(array $params): void
     {
         try {
-            $result = $this->client->bulk($params)->asArray();
+            $result = $this->client->bulk($this->encoded($params, ElasticsearchJson::lines(...)))->asArray();
 
             if (($result['errors'] ?? false) === true) {
                 throw new RuntimeException($this->bulkErrorMessage($result));
@@ -56,7 +61,7 @@ class LogElasticsearchClient implements LogElasticsearchClientInterface, LogElas
     public function search(array $params): array
     {
         try {
-            return $this->client->search($params)->asArray();
+            return ElasticsearchJson::response($this->client->search($params)->asString());
         } catch (Throwable $e) {
             $this->logError('LogES: search failed', $e);
 
@@ -180,6 +185,25 @@ class LogElasticsearchClient implements LogElasticsearchClientInterface, LogElas
         }
 
         return $this->client->indices()->rollover($params)->asArray();
+    }
+
+    /**
+     * The params with an array `body` as the JSON text $encode makes of it, which the client sends as it is. A body
+     * that is text already, or empty, is left to the client.
+     *
+     * @param  array<string, mixed>  $params
+     * @param  callable(array<array-key, mixed>): string  $encode
+     * @return array<string, mixed>
+     */
+    private function encoded(array $params, callable $encode): array
+    {
+        $body = $params['body'] ?? null;
+
+        if (is_array($body) && $body !== []) {
+            $params['body'] = $encode($body);
+        }
+
+        return $params;
     }
 
     private function logError(string $message, Throwable $e): void
