@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sent, and neither were the records in the same bulk: the Elasticsearch client refused to encode it. A stored record
   with a body 506 to 510 levels deep made `find()` of it and every page of results it was on fail, because the client
   could not decode the search response. The package now encodes documents and decodes search responses itself, up to
-  1,000 levels deep, which is the most Elasticsearch accepts (the database and file drivers store 1,024). A record that
-  still cannot be sent, because it is deeper than that or holds `INF` or `NAN`, is stored without those parts: what
-  lies past 64 levels becomes a note and the numbers become their names. The records sent with it are stored whole.
+  1,000 levels deep, which is the most Elasticsearch accepts. A record that still cannot be sent, because it is deeper
+  than that or holds `INF` or `NAN`, is stored without those parts: what lies past 64 levels becomes a note and the
+  numbers become their names. The records sent with it are stored whole.
 
 ## [7.0.0] - 2026-12-17
 

@@ -18,7 +18,7 @@ final class ElasticsearchJson
     /**
      * The most levels of arrays a document may nest and still be sent whole. Elasticsearch refuses a document that
      * nests deeper with a document_parsing_exception: 1,000 levels is the default limit of its JSON parser (seen on
-     * 9.5.2), so this is lower than the 1,024 the database and file drivers store.
+     * 9.5.2).
      */
     public const MAX_DEPTH = 1000;
 
