@@ -111,7 +111,8 @@ final class ElasticsearchJson
             } elseif (is_object($item)) {
                 $value[$key] = self::plain($item, $levels - 1);
             } elseif (is_float($item) && ! is_finite($item)) {
-                $value[$key] = (string) $item;
+                // Named here, not by a cast: PHP 8.5 warns when NAN is cast to a string, and Laravel makes that an exception.
+                $value[$key] = is_nan($item) ? 'NAN' : ($item > 0 ? 'INF' : '-INF');
             }
         }
 
