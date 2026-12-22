@@ -51,6 +51,16 @@ class ActivityDashboardQueryTest extends TestCase
         );
     }
 
+    public function test_search_sorts_an_unknown_field_newest_first_whatever_the_direction(): void
+    {
+        $this->query->search([], sortField: 'changes', sortDir: 'asc');
+
+        $this->assertSame(
+            [['@timestamp' => ['order' => 'desc', 'unmapped_type' => 'date']]],
+            $this->client->lastSearch()['body']['sort'],
+        );
+    }
+
     public function test_search_applies_action_filter(): void
     {
         $this->query->search(['action' => 'order.updated']);

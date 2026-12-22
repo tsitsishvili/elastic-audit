@@ -79,7 +79,7 @@ jobs:
         run: composer dump-autoload --optimize --strict-psr --no-interaction
 
       - name: Lint PHP sources
-        run: find config src stubs tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src tests -name '*.php' -not -name '*.blade.php' -print0 | xargs -0 -n1 php -l
 
       - name: Run tests
         run: composer test
@@ -181,26 +181,4 @@ jobs:
         env:
           ELASTICSEARCH_INTEGRATION: '1'
           ELASTICSEARCH_URL: 'http://127.0.0.1:9200'
-        run: vendor/bin/phpunit tests/Integration/ElasticsearchSmokeTest.php
-
-  dashboard-assets:
-    name: Dashboard asset build
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Verify generated assets
-        run: |
-          npm run build
-          git diff --exit-code -- public/vendor/elastic-audit
+        run: vendor/bin/phpunit tests/Integration

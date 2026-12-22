@@ -95,7 +95,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertExitCode(1)
-            ->expectsOutputToContain('Failed to fetch retention_days values');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_delete_by_query_fails(): void
@@ -121,7 +121,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertExitCode(1)
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_retention_search_times_out(): void
@@ -141,7 +141,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to fetch retention_days values');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_retention_search_has_failed_shards(): void
@@ -161,7 +161,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to fetch retention_days values');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_delete_by_query_times_out(): void
@@ -187,7 +187,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_delete_by_query_returns_failures(): void
@@ -213,7 +213,7 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 
     public function test_returns_failure_when_delete_by_query_has_version_conflicts(): void
@@ -239,6 +239,6 @@ class PruneActivityLogCommandTest extends TestCase
 
         $this->artisan('activity-logs:prune')
             ->assertFailed()
-            ->expectsOutputToContain('Failed to prune documents with retention_days=30');
+            ->expectsOutputToContain('Failed to prune Activity logs:');
     }
 }

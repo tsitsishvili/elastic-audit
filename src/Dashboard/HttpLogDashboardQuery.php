@@ -68,8 +68,10 @@ class HttpLogDashboardQuery
         $page    = max(1, $page);
         $perPage = max(1, min(self::MAX_PER_PAGE, $perPage));
 
-        $sortField = isset(self::SORT_FIELDS[$sortField]) ? $sortField : '@timestamp';
-        $sortDir   = in_array($sortDir, ['asc', 'desc'], true) ? $sortDir : 'desc';
+        // An unknown field falls back to newest first, whatever direction came with it.
+        $known     = isset(self::SORT_FIELDS[$sortField]);
+        $sortField = $known ? $sortField : '@timestamp';
+        $sortDir   = $known && in_array($sortDir, ['asc', 'desc'], true) ? $sortDir : 'desc';
 
         $sort = [[$sortField => ['order' => $sortDir, 'unmapped_type' => self::SORT_FIELDS[$sortField]]]];
 

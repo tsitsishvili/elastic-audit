@@ -127,6 +127,20 @@ final class TraceSearchTest extends TestCase
             ->assertSee('Some sources could not be searched, so this may be incomplete.');
     }
 
+    public function test_a_source_whose_driver_is_missing_fails_only_that_source(): void
+    {
+        config()->set('http_logs.driver', 'not-installed');
+        $this->serve(activity: [$this->activityDoc()]);
+
+        $this->find('req-1')->assertRedirect($this->traceUrl());
+
+        $this->serve();
+
+        $this->find('req-1')
+            ->assertNotFound()
+            ->assertSee('Some sources could not be searched, so this may be incomplete.');
+    }
+
     public function test_a_missing_audit_index_is_not_reported_as_incomplete(): void
     {
         // Default config: HTTP logging off, so its index or alias was never created.
@@ -160,6 +174,8 @@ final class TraceSearchTest extends TestCase
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
+        // The Performance routes exist only when APM is available at boot.
+        $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.middleware', ['web']);
         $app['config']->set('http_logs.dashboard.middleware', ['web']);

@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
@@ -90,8 +94,61 @@ final class TraceExplorerTest extends TestCase
         $this->get($this->url())
             ->assertOk()
             ->assertSee('GET orders.store')
-            ->assertSee('Failed to query Elasticsearch')
-            ->assertViewHas('sourceErrors', ['activity' => 'Failed to query Elasticsearch. Check the application log for details.']);
+            ->assertSee('Failed to query the audit log store')
+            ->assertViewHas('sourceErrors', ['activity' => 'Failed to query the audit log store. Check the application log for details.']);
+    }
+
+    public function test_http_rows_kept_by_another_store_appear_on_the_trace_page(): void
+    {
+        // A mixed install: HTTP logs in another store (the database, say), activity logs and metrics in Elasticsearch.
+        $http = new InMemoryHttpLogStore;
+        app(AuditStores::class)->extend(AuditStores::HTTP, 'memory', fn () => $http);
+        config()->set('http_logs.driver', 'memory');
+        $http->write(LogDataFactory::http([
+            'eventId'   => 'evt-stored-1',
+            'timestamp' => '2026-01-01T10:00:00.014Z',
+            'traceId'   => $this->traceId,
+            'latencyMs' => 12,
+        ]));
+        $http->write(LogDataFactory::http(['eventId' => 'evt-other-trace', 'traceId' => str_repeat('c', 32), 'provider' => TestProvider::Payment]));
+        $this->resolve(metrics: [$this->root()], http: [], activity: [$this->activityDoc()]);
+
+        $this->get($this->url())
+            ->assertOk()
+            ->assertSeeInOrder(['GET orders.store', 'delivery · delivery_order_create', 'order.created'])
+            ->assertDontSee('payment · ')
+            ->assertViewHas('sourceErrors', []);
+
+        foreach ($this->fake->searchCalls as $call) {
+            $this->assertStringNotContainsString('http_logs', (string) $call['index']);
+        }
+    }
+
+    public function test_a_source_whose_driver_is_missing_is_that_sources_error(): void
+    {
+        config()->set('activity_logs.driver', 'not-installed');
+        $this->resolve(metrics: [$this->root()], http: [$this->httpDoc()], activity: []);
+
+        $this->get($this->url())
+            ->assertOk()
+            ->assertSee('payment · charge')
+            ->assertViewHas('sourceErrors', ['activity' => 'Failed to query the audit log store. Check the application log for details.']);
+    }
+
+    public function test_a_failing_metrics_source_keeps_the_elasticsearch_copy(): void
+    {
+        $this->fake->searchResolver = function (array $params): array {
+            if (str_contains((string) $params['index'], 'metrics')) {
+                throw new RuntimeException('boom');
+            }
+
+            return $this->hits(str_contains((string) $params['index'], 'activity_logs') ? [$this->activityDoc()] : []);
+        };
+
+        $this->get($this->url())
+            ->assertOk()
+            ->assertSee('order.created')
+            ->assertViewHas('sourceErrors', ['metrics' => 'Failed to query Elasticsearch. Check the application log for details.']);
     }
 
     public function test_failing_source_is_named_in_the_error_log(): void
@@ -130,7 +187,8 @@ final class TraceExplorerTest extends TestCase
         $this->get($this->url())
             ->assertOk()
             ->assertSee('GET orders.store')
-            ->assertDontSee('Failed to query Elasticsearch');
+            ->assertDontSee('Failed to query')
+            ->assertViewHas('sourceErrors', []);
     }
 
     public function test_a_trace_larger_than_the_metrics_cap_says_so(): void
@@ -177,6 +235,8 @@ final class TraceExplorerTest extends TestCase
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
+        // The Performance routes exist only when APM is available at boot.
+        $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.middleware', ['web']);
         $app['config']->set('http_logs.dashboard.middleware', ['web']);

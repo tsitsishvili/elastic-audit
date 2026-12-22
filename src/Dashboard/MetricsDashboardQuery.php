@@ -6,22 +6,23 @@ namespace Tsitsishvili\ElasticAudit\Dashboard;
 
 use DateTimeImmutable;
 use Exception;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 
 final class MetricsDashboardQuery
 {
-    public const SORT_SELF = 'self';
+    public const SORT_SELF = MetricsStore::SORT_SELF;
 
-    public const SORT_TOTAL = 'total';
+    public const SORT_TOTAL = MetricsStore::SORT_TOTAL;
 
-    public const SORT_AVERAGE = 'average';
+    public const SORT_AVERAGE = MetricsStore::SORT_AVERAGE;
 
-    public const SORT_P95 = 'p95';
+    public const SORT_P95 = MetricsStore::SORT_P95;
 
-    public const SORT_CALLS = 'calls';
+    public const SORT_CALLS = MetricsStore::SORT_CALLS;
 
-    public const TRACE_DOCUMENT_LIMIT = 1000;
+    public const TRACE_DOCUMENT_LIMIT = MetricsStore::TRACE_DOCUMENT_LIMIT;
 
     private const MAX_PER_PAGE = 200;
 

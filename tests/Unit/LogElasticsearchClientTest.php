@@ -11,6 +11,8 @@ use Elastic\Transport\Exception\NoNodeAvailableException;
 use PHPUnit\Framework\MockObject\Stub;
 use RuntimeException;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClient;
+use Tsitsishvili\ElasticAudit\Support\ElasticsearchJson;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\RecordedElasticsearch;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\SpyElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
@@ -38,14 +40,91 @@ class LogElasticsearchClientTest extends TestCase
 
     public function test_index_delegates_to_client(): void
     {
-        $params   = ['index' => 'test', 'body' => ['foo' => 'bar']];
         $esClient = $this->createMock(SpyElasticsearchClientInterface::class);
         $esClient->method('indices')->willReturn($this->indices);
         $client = new LogElasticsearchClient($esClient);
 
-        $esClient->expects($this->once())->method('index')->with($params);
+        // The document goes to the client as JSON text, which the client sends as it is.
+        $esClient->expects($this->once())->method('index')->with(['index' => 'test', 'id' => 'a', 'body' => '{"foo":"bar"}']);
 
-        $client->index($params);
+        $client->index(['index' => 'test', 'id' => 'a', 'body' => ['foo' => 'bar']]);
+    }
+
+    public function test_a_body_that_is_text_already_or_empty_is_left_to_the_client(): void
+    {
+        $esClient = $this->createMock(SpyElasticsearchClientInterface::class);
+        $esClient->method('bulk')->willReturn($this->esResponse);
+        $client = new LogElasticsearchClient($esClient);
+
+        $esClient->expects($this->exactly(2))->method('index')->with($this->callback(
+            static fn (array $params): bool => in_array($params['body'], ['{"foo":1.0}', []], true),
+        ));
+        $esClient->expects($this->once())->method('bulk')->with(['body' => "{\"index\":{}}\n{\"foo\":1.0}\n"]);
+
+        $client->index(['index' => 'test', 'body' => '{"foo":1.0}']);
+        $client->index(['index' => 'test', 'body' => []]);
+        $client->bulk(['body' => "{\"index\":{}}\n{\"foo\":1.0}\n"]);
+    }
+
+    public function test_index_sends_a_document_nested_deeper_than_json_takes_by_default(): void
+    {
+        $document      = ['event_id' => 'deep', 'value' => self::nested(600)];
+        $elasticsearch = new RecordedElasticsearch('{"_id":"deep","result":"created"}');
+
+        $elasticsearch->client->index(['index' => 'logs_write', 'id' => 'deep', 'body' => $document]);
+
+        $this->assertCount(1, $elasticsearch->sent());
+        $this->assertTrue($document === RecordedElasticsearch::decoded($elasticsearch->sent()[0]), 'The document was not sent as given.');
+    }
+
+    public function test_bulk_sends_a_document_nested_deeper_than_json_takes_by_default(): void
+    {
+        $document      = ['event_id' => 'deep', 'value' => self::nested(600)];
+        $elasticsearch = new RecordedElasticsearch('{"errors":false,"items":[]}');
+
+        $elasticsearch->client->bulk(['body' => [
+            ['index' => ['_index' => 'logs_write', '_id' => 'plain']],
+            ['event_id' => 'plain', 'retention_days' => null],
+            ['index' => ['_index' => 'logs_write', '_id' => 'deep']],
+            $document,
+        ]]);
+
+        $this->assertCount(1, $elasticsearch->sent());
+
+        $lines = explode("\n", $elasticsearch->sent()[0]);
+
+        $this->assertSame(
+            ['{"index":{"_index":"logs_write","_id":"plain"}}', '{"event_id":"plain","retention_days":null}', '{"index":{"_index":"logs_write","_id":"deep"}}'],
+            array_slice($lines, 0, 3),
+        );
+        $this->assertTrue($document === RecordedElasticsearch::decoded($lines[3]), 'The document was not sent as given.');
+        $this->assertSame('', $lines[4]);
+    }
+
+    public function test_bulk_sends_every_row_when_json_cannot_hold_one(): void
+    {
+        $elasticsearch = new RecordedElasticsearch('{"errors":false,"items":[]}');
+
+        $elasticsearch->client->bulk(['body' => [
+            ['index' => ['_index' => 'logs_write', '_id' => 'before']],
+            ['event_id' => 'before', 'amount' => 1.5],
+            ['index' => ['_index' => 'logs_write', '_id' => 'numbers']],
+            ['event_id' => 'numbers', 'amount' => NAN, 'rates' => [INF, -INF, 2.0]],
+            ['index' => ['_index' => 'logs_write', '_id' => 'deep']],
+            ['event_id' => 'deep', 'value' => self::nested(ElasticsearchJson::MAX_DEPTH)],
+            ['index' => ['_index' => 'logs_write', '_id' => 'after']],
+            ['event_id' => 'after', 'amount' => 2.0],
+        ]]);
+
+        $this->assertCount(1, $elasticsearch->sent());
+
+        $lines = explode("\n", $elasticsearch->sent()[0]);
+
+        $this->assertCount(9, $lines);
+        $this->assertSame('{"event_id":"before","amount":1.5}', $lines[1]);
+        $this->assertSame('{"event_id":"numbers","amount":"NAN","rates":["INF","-INF",2.0]}', $lines[3]);
+        $this->assertStringContainsString('["[removed by elastic-audit: nested more than 64 levels deep]"]', $lines[5]);
+        $this->assertSame('{"event_id":"after","amount":2.0}', $lines[7]);
     }
 
     public function test_index_rethrows_exception_after_logging(): void
@@ -107,12 +186,22 @@ class LogElasticsearchClientTest extends TestCase
 
     public function test_search_returns_array(): void
     {
-        $expected = ['hits' => ['total' => 5]];
-
-        $this->esResponse->method('asArray')->willReturn($expected);
+        $this->esResponse->method('asString')->willReturn('{"hits":{"total":5}}');
         $this->esClient->method('search')->willReturn($this->esResponse);
 
-        $this->assertSame($expected, $this->client->search([]));
+        $this->assertSame(['hits' => ['total' => 5]], $this->client->search([]));
+    }
+
+    public function test_search_reads_a_response_holding_a_document_nested_deeper_than_json_takes_by_default(): void
+    {
+        $document      = ['event_id' => 'deep', 'value' => self::nested(600)];
+        $elasticsearch = new RecordedElasticsearch(RecordedElasticsearch::hits($document));
+
+        $result = $elasticsearch->client->search(['index' => 'logs', 'body' => ['query' => ['term' => ['event_id' => 'deep']]]]);
+
+        $this->assertSame(1, $result['hits']['total']['value']);
+        $this->assertTrue($document === $result['hits']['hits'][0]['_source'], 'The document was not read as stored.');
+        $this->assertSame(['{"query":{"term":{"event_id":"deep"}}}'], $elasticsearch->sent());
     }
 
     public function test_search_rethrows_exception(): void
@@ -342,5 +431,17 @@ class LogElasticsearchClientTest extends TestCase
             ['rolled_over' => true],
             $client->rollover('logs_write', [], 'logs-000002'),
         );
+    }
+
+    /** A value inside $levels arrays. */
+    private static function nested(int $levels): mixed
+    {
+        $value = 1;
+
+        for ($i = 0; $i < $levels; $i++) {
+            $value = [$value];
+        }
+
+        return $value;
     }
 }

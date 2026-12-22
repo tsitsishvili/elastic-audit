@@ -16,9 +16,9 @@ use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Services\HttpLogIndexer;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEntityType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestEventType;
-use Tsitsishvili\ElasticAudit\Tests\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 
 class HttpLogIndexerTest extends TestCase
 {

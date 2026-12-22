@@ -5,6 +5,158 @@ For the full list of changes see the [Changelog](CHANGELOG.md).
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 6.x
+
+7.0.0 is a major release: HTTP logs and activity logs can be stored in a database as well as in Elasticsearch, and the
+package is now the Elasticsearch driver of a shared core, `tsitsishvili/audit-core`. An existing `^6.0` constraint does
+not pick it up. Require it with:
+
+```bash
+composer require tsitsishvili/elastic-audit:^7.0
+```
+
+This also installs `tsitsishvili/audit-core`, which now holds capture, redaction, the queued jobs, the dashboards, the
+MCP server, the installer and the health command. **An application that keeps its logs in Elasticsearch needs no code
+or config change.** Both subsystems stay on Elasticsearch until you set a driver. Config files and keys, `.env`
+variables, artisan commands, route names, publish tags and class names are unchanged, and so are index names, aliases
+and mappings, so no create-index or rollover run is required. Jobs queued by 6.x run under 7.0, and listeners for
+`AuditOperationFailed` keep firing.
+
+### Medium impact: republish customized dashboard views
+
+The HTTP and activity overview pages now read summary objects from the storage driver instead of raw Elasticsearch
+aggregations. Overview views published from 6.x read a `$metrics` variable that is no longer passed, so they show zeros
+and empty charts. If you published the views, republish them and apply your changes again:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit-views --force
+```
+
+The `elastic-audit-views` tag and the core provider publish every view, the performance dashboard's metrics views
+included: they live in audit-core's `resources/views/metrics`. Applications that never published the views have
+nothing to do. The performance overview view now receives an `$overview` object (a `MetricsOverview`) instead of
+`$data`, so a published copy of the metrics views shows no data until you republish it.
+
+### Medium impact: performance monitoring moved to audit-core
+
+Capture, `config/elastic_audit_metrics.php`, the `Performance` facade, the Performance dashboard and trace search now
+ship with audit-core; this package is the Elasticsearch metrics and profile store. Nothing changes for applications
+that use the Elasticsearch driver: config keys, `.env` variables, commands, routes and job classes are as before. A
+new setting, `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`), selects the
+store; it is not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension. Performance monitoring is active
+only when metrics are enabled and a store is registered. The Performance pages need that; trace search and the trace
+page stay available whenever the dashboard is enabled. `elastic-audit:health` reports an error when metrics are
+enabled without a store. The guide is audit-core's
+[METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+
+The performance overview view now receives `$overview` instead of `$data`. If you published the metrics views,
+republish them (`php artisan vendor:publish --tag=elastic-audit-views --force`) and apply your changes again.
+
+### Medium impact: the MCP route picks its auth guard
+
+Only applications that enabled the MCP server are affected. The default `elastic_audit_mcp.middleware` was
+`['auth:api', 'throttle:60,1']`. In an application without an `api` guard, for example one that logs in with Sanctum,
+every request to the route failed with `Auth guard [api] is not defined.` The default is now:
+
+```php
+'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
+```
+
+`AuthenticateMcp` uses the guard named by the new `ELASTIC_AUDIT_MCP_GUARD` setting (`elastic_audit_mcp.guard`), else
+`api` when `config/auth.php` defines it, else `sanctum`. With none of them it refuses every request; it never lets one
+through without a login. An application with an `api` guard keeps using it.
+
+A `config/elastic_audit_mcp.php` published with 6.1.0 or 6.1.1 still lists `auth:api`. If the application has no
+`api` guard, replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
+`php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
+
+### Low impact: `elastic-audit:install --mcp` alone no longer sets up Elasticsearch
+
+The installer runs storage setup only for the features that store data: activity logs, HTTP logs, metrics and
+profiles. A run with only `--mcp` used to create the lifecycle policy and report health; it now publishes the MCP config
+and writes `.env` only. Run `php artisan elastic-audit:lifecycle-policy` and `php artisan elastic-audit:health` yourself
+if a deploy script relied on that.
+
+### Low impact: command output and skips
+
+- `http-logs:prune` and `activity-logs:prune` print one line, `Deleted N records.`, instead of a line per retention
+  value. On Elasticsearch they still prune the same documents and exit non-zero on the same failures. The Laravel log
+  entries for each retention value remain, prefixed with the store's class name (`ElasticsearchHttpLogStore`,
+  `ElasticsearchActivityLogStore`) instead of the command's.
+- `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` also print one `Deleted N records.` line, with no
+  per-retention lines, and report a failure with a different message (`Failed to prune metrics: <error>` or
+  `Failed to prune profiles: <error>`).
+- `http-logs:create-index`, `activity-logs:create-index`, `http-logs:rollover` and `activity-logs:rollover` print that
+  there is no Elasticsearch index and exit 0 when their subsystem uses another driver.
+  `elastic-audit:lifecycle-policy` does the same when no enabled subsystem stores logs in Elasticsearch and metrics are
+  off; it used to create the policy regardless.
+- `elastic-audit:health` adds one line per enabled subsystem naming its driver, such as `HTTP logs:
+  driver=elasticsearch.`, and fails when no installed package provides that driver.
+
+### Low impact: dashboard error message
+
+The HTTP and activity dashboards say "Failed to query the audit log store. Check the application log for details."
+instead of "Failed to query Elasticsearch. …" when the store cannot be read, and so does a trace page when its HTTP or
+activity rows cannot be read. The rest of the performance dashboard keeps its wording, and the notice is labelled
+"Storage error:" instead of "Elasticsearch error:".
+
+### Low impact: Laravel Boost guidelines and skill
+
+Applications using Laravel Boost lose the core guideline and the `elastic-audit-development` skill until
+`tsitsishvili/audit-core` is a direct dependency: 6.x shipped them itself, and Boost reads only direct entries in
+`composer.json`, not transitive dependencies. Require it, then pick the resources up again:
+
+```bash
+composer require tsitsishvili/audit-core
+php artisan boost:update --discover
+```
+
+### Optional: store a subsystem in a database
+
+The database driver is a separate package, `tsitsishvili/audit-database`, for MySQL 8+, MariaDB 10.6+, PostgreSQL 13+
+or SQLite 3.35+. Elasticsearch stays the recommended store for high volume. To move HTTP logs, activity logs or both,
+first install it next to this package: `composer require tsitsishvili/audit-database:^1.1`. Then:
+
+1. Set the driver in `.env`, and point `AUDIT_DB_CONNECTION` at a dedicated connection from `config/database.php`, so
+   audit writes never share the application's transactions or load. Without it, the tables go on the default
+   connection.
+
+    ```dotenv
+    HTTP_LOGS_DRIVER=database
+    ACTIVITY_LOGS_DRIVER=database
+    AUDIT_DB_CONNECTION=audit
+    ```
+
+2. Publish the config and the migrations once, then run them:
+
+    ```bash
+    php artisan vendor:publish --tag=elastic-audit-database
+    php artisan migrate
+    ```
+
+3. Schedule pruning daily. A database has no lifecycle policy, so nothing else deletes expired rows:
+
+    ```php
+    Schedule::command('http-logs:prune')->daily();
+    Schedule::command('activity-logs:prune')->daily();
+    ```
+
+4. Restart the queue workers (`php artisan queue:restart`) and run `php artisan elastic-audit:health`.
+
+`php artisan elastic-audit:install --http --http-driver=database` (or `--activity --activity-driver=database`) does
+steps 1 and 2 for a subsystem, apart from `AUDIT_DB_CONNECTION`, and asks before it runs the migrations. Existing
+records stay in Elasticsearch: nothing is copied between stores, and the dashboards and MCP tools read only the
+subsystem's current driver. See [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage) for how the driver differs from
+Elasticsearch.
+
+**Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the trace page) has no driver setting
+and needs the Elasticsearch driver and its connection whichever driver the logs use.
+
+An application that stores both subsystems in a database and does not use performance monitoring can replace
+`tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.1`, which leaves out the Elasticsearch client (the
+two have their own version lines). The Elasticsearch commands (`*:create-index`, `*:rollover`,
+`elastic-audit:lifecycle-policy`) go with it, so remove them from deploy scripts first.
+
 ## Upgrading from 6.1.2
 
 6.1.3 is a patch release, so an existing `^6.0` constraint picks it up with
@@ -36,30 +188,6 @@ without digits, segments shorter than eight characters that mix letters and digi
 `;` matrix parameters. Short names with one number (`v2`, `oauth2`, `i18n`) and camelCase method names are kept. The
 same endpoint can group under a different name before and after the upgrade.
 
-## Upgrading from 6.1.0 or 6.1.1
-
-6.1.2 is a patch release, so an existing `^6.0` constraint picks it up with
-`composer update tsitsishvili/elastic-audit`. Only applications that enabled the MCP server are affected. No default of
-the audit logs, stored value or mapping changed, so no create-index or rollover run is required.
-
-### Medium impact: the MCP route picks its auth guard
-
-The default `elastic_audit_mcp.middleware` was `['auth:api', 'throttle:60,1']`. In an application without an `api`
-guard, for example one that logs in with Sanctum, every request to the route failed with
-`Auth guard [api] is not defined.` The default is now:
-
-```php
-'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'throttle:60,1'],
-```
-
-`AuthenticateMcp` uses the guard named by `ELASTIC_AUDIT_MCP_GUARD`, else `api` when `config/auth.php` defines it, else
-`sanctum`. With none of them it refuses every request; it never lets one through without a login. An application with
-an `api` guard keeps using it.
-
-A `config/elastic_audit_mcp.php` published with 6.1.0 or 6.1.1 still lists `auth:api`. If the application has no
-`api` guard, replace that entry with the line above, or name a guard it has, such as `auth:sanctum`. Run
-`php artisan elastic-audit:health`: it now reports an MCP middleware guard that `config/auth.php` does not define.
-
 ## Upgrading from 6.0.0
 
 6.1.0 is a minor release, so an existing `^6.0` constraint picks it up with
@@ -69,7 +197,7 @@ required.
 ### Optional: MCP server
 
 The read-only MCP server is off by default and is not registered unless `laravel/mcp` is installed and
-`ELASTIC_AUDIT_MCP_ENABLED=true`. Read [MCP.md](MCP.md) before turning it on: tool results are sent to the AI vendor
+`ELASTIC_AUDIT_MCP_ENABLED=true`. Read [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) before turning it on: tool results are sent to the AI vendor
 behind the assistant.
 
 ## Upgrading from 5.3.1
@@ -366,8 +494,8 @@ or drop `--all` so health only checks enabled subsystems.
 ### Low impact: optional application performance metrics
 
 Application metrics are disabled by default. To adopt automatic endpoint, completed-query, queue-job, Artisan-command,
-and outbound Laravel HTTP timing, add or publish `config/elastic_audit_metrics.php`, enable the master switch, and
-provision the dedicated indexes:
+and outbound Laravel HTTP timing, publish `config/elastic_audit_metrics.php` (shipped by audit-core), enable the master
+switch, and provision the dedicated indexes:
 
 ```bash
 php artisan elastic-audit:lifecycle-policy
@@ -380,7 +508,7 @@ Sampled PHP profiles live in a separate strict index and require `ext-excimer` (
 sampling) or modern `ext-xhprof`. Keep workers running for `ELASTIC_AUDIT_METRICS_QUEUE` and
 `ELASTIC_AUDIT_PROFILES_QUEUE`. Review sampling, minimum-duration thresholds, SQL statements, outbound paths, schedule
 descriptions, and source-path capture before enabling all operations in production. See
-[Application Performance Monitoring](METRICS.md).
+[Application Performance Monitoring](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 
 ### Low impact: dashboard assets rebuilt
 
@@ -609,9 +737,12 @@ behind a TLS-terminating proxy that does not forward the original request scheme
 No action is required. The package now ships Laravel Boost guidelines, an `elastic-audit-development` Agent Skill, and
 a standalone `AGENTS.md` guide. Nothing is enabled automatically and no runtime behavior changes.
 
-To use them, see [AI Agents](README.md#ai-agents). Applications using Laravel Boost can run
-`php artisan boost:update --discover` and select `tsitsishvili/elastic-audit (guidelines, skills)`. Applications not
-using Boost can read `vendor/tsitsishvili/elastic-audit/AGENTS.md` directly, or run:
+As of 7.0 these resources ship in `tsitsishvili/audit-core` (guidelines, the `elastic-audit-development` skill and
+`AGENTS.md`; see its [AGENTS.md](https://github.com/tsitsishvili/audit-core/blob/main/AGENTS.md)), and this package adds
+an Elasticsearch guideline. Applications using Laravel Boost can run `php artisan boost:update --discover` and select
+`tsitsishvili/audit-core (guidelines, skills)`; Boost does not scan transitive dependencies, so require
+`tsitsishvili/audit-core` directly if only a driver is in `composer.json`. Applications not using Boost can read
+`vendor/tsitsishvili/audit-core/AGENTS.md` directly, or run:
 
 ```bash
 php artisan vendor:publish --tag=elastic-audit-ai
@@ -736,7 +867,7 @@ add it to the relevant `allow` list (see below).
 
 > Word matching is precise: built-in words only match on word boundaries (`key` does not match `monkey`
 > or `keyword`), and `token`/`key` match only as the final word (`access_token` is redacted, but the
-> non-secret `token_type` is kept). See [Redaction Notes](AUDIT_LOGS.md#redaction-notes).
+> non-secret `token_type` is kept). See [Redaction Notes](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#redaction-notes).
 
 ### New, optional: configurable redaction
 

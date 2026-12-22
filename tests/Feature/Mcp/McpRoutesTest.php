@@ -12,39 +12,6 @@ use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
 class McpRoutesTest extends TestCase
 {
-    public function test_no_routes_by_default(): void
-    {
-        $this->assertSame([], $this->mcpRoutes());
-    }
-
-    public function test_routes_registered_when_enabled(): void
-    {
-        $post = array_filter($this->mcpRoutes(), fn (Route $r) => in_array('POST', $r->methods(), true));
-
-        $this->assertCount(1, $post);
-    }
-
-    public function test_every_mcp_route_carries_the_configured_middleware(): void
-    {
-        $routes = $this->mcpRoutes();
-        $this->assertNotEmpty($routes);
-
-        foreach ($routes as $route) {
-            $this->assertContains('auth', $route->gatherMiddleware());
-            $this->assertContains('throttle:60,1', $route->gatherMiddleware());
-        }
-    }
-
-    public function test_unauthenticated_post_is_rejected(): void
-    {
-        $this->postJson('/mcp/elastic-audit', [
-            'jsonrpc' => '2.0',
-            'id'      => 1,
-            'method'  => 'initialize',
-            'params'  => [],
-        ])->assertUnauthorized();
-    }
-
     public function test_mcp_path_is_excluded_from_metrics(): void
     {
         $this->assertTrue(app(MetricsExclusions::class)->path('mcp/elastic-audit'));

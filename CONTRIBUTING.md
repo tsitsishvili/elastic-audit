@@ -4,6 +4,20 @@ This package is shared by internal Laravel applications. Keep changes small, exp
 
 Before contributing, read the [Coding Standards](CODING_STANDARDS.md).
 
+## About this repository
+
+`tsitsishvili/elastic-audit` is the Elasticsearch storage driver of Elastic Audit. It provides the Elasticsearch
+metrics and profile store behind audit-core's application performance monitoring. The logging API, redaction, queued
+writes, dashboards, MCP server, installer, health command and the test kit live in
+[`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core); the database driver is
+[`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database). Each is its own repository.
+
+- A change the driver needs from core, such as a new contract method or a shared data object, goes to audit-core first
+  and is tagged before this repository raises its `tsitsishvili/audit-core` constraint.
+- Every class keeps the `Tsitsishvili\ElasticAudit\` namespace, whichever repository holds it.
+- Documentation of core features (logging, redaction, dashboards, MCP) belongs in audit-core. Link to it with absolute
+  GitHub URLs.
+
 ## Local Setup
 
 Composer lock files are intentionally not committed for this library. Confirm the active PHP binary first, then resolve
@@ -12,7 +26,6 @@ dependencies for that runtime:
 ```bash
 php -v
 composer update
-npm ci
 ```
 
 If multiple PHP versions are installed, invoke Composer through the intended binary. For example, a Homebrew PHP 8.4
@@ -21,6 +34,22 @@ installation may use:
 ```bash
 /opt/homebrew/opt/php@8.4/bin/php /usr/local/bin/composer update
 ```
+
+To work against a local checkout of audit-core instead of its tag, keep a gitignored `composer.local.json`: a copy of
+`composer.json` with a path repository for the sibling checkout, never committed.
+
+```json
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.1.x-dev"}}}]
+```
+
+The `versions` option is needed because a checkout on a topic branch reads as `dev-<branch>`, which does not satisfy
+`^1.1.1`.
+
+```bash
+COMPOSER=composer.local.json composer update
+```
+
+Its lock, `composer.local.lock`, is gitignored too.
 
 Do not reuse a `vendor/` directory resolved by a newer PHP version when testing an older runtime. Either resolve
 dependencies again with that runtime or use a clean container.
@@ -35,11 +64,10 @@ composer format:test
 ```
 
 Run the package tests after a test runner is configured (see
-[Development / Testing](AUDIT_LOGS.md#development--testing)):
+[Development / Testing](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#development--testing)):
 
 ```bash
 composer test
-npm run build
 ```
 
 With a disposable Elasticsearch cluster listening on port 9200, run the real integration smoke test:
@@ -49,8 +77,7 @@ ELASTICSEARCH_INTEGRATION=1 ELASTICSEARCH_URL=http://127.0.0.1:9200 \
     vendor/bin/phpunit tests/Integration/ElasticsearchSmokeTest.php
 ```
 
-Generated files under `public/vendor/elastic-audit` are committed so Composer consumers do not need Node.js; rebuild
-and commit them whenever dashboard templates, CSS, JavaScript, or frontend dependencies change.
+The tests of core, and the dashboard assets, are in audit-core; this repository has no frontend build.
 
 ## Development Guidelines
 
@@ -103,8 +130,7 @@ Before tagging a release:
 - Run the runtime dependency audit.
 - Run tests.
 - Run static analysis and the formatting check.
-- Run the PHP compatibility matrix and Elasticsearch 8/9 smoke matrix.
-- Rebuild dashboard assets.
+- Run the PHP compatibility matrix and the Elasticsearch 8/9 smoke matrix.
 - Review redaction-sensitive changes carefully.
 - Update `CHANGELOG.md`.
 - Commit the release changes.

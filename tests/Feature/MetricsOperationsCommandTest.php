@@ -65,6 +65,22 @@ class MetricsOperationsCommandTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_health_skips_the_metrics_indexes_when_metrics_use_another_driver(): void
+    {
+        config([
+            'http_logs.enabled'             => false,
+            'activity_logs.enabled'         => false,
+            'elastic_audit_metrics.enabled' => true,
+            'elastic_audit_metrics.driver'  => 'database',
+        ]);
+        $this->app->instance(LogElasticsearchClientInterface::class, new FakeLogElasticsearchClient);
+
+        $this->artisan('elastic-audit:health')
+            ->doesntExpectOutputToContain('Elasticsearch cluster reachable.')
+            ->doesntExpectOutputToContain('Metrics: alias')
+            ->run();
+    }
+
     public function test_metrics_prune_uses_metrics_read_alias(): void
     {
         $fake = new class extends FakeLogElasticsearchClient
@@ -89,7 +105,7 @@ class MetricsOperationsCommandTest extends TestCase
         };
         $this->app->instance(LogElasticsearchClientInterface::class, $fake);
 
-        $this->artisan('elastic-audit:metrics:prune')->assertSuccessful();
+        $this->artisan('elastic-audit:metrics:prune')->expectsOutput('Deleted 2 records.')->assertSuccessful();
 
         $this->assertSame(config('elastic_audit_metrics.index_alias'), $fake->deleteCalls[0]['index']);
         $this->assertSame(

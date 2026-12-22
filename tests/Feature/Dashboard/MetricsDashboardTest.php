@@ -138,6 +138,8 @@ final class MetricsDashboardTest extends TestCase
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
+        // The Performance routes exist only when APM is available at boot.
+        $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.enabled', true);
         $app['config']->set('elastic_audit_metrics.dashboard.path', 'metrics');
         $app['config']->set('elastic_audit_metrics.dashboard.middleware', ['web']);

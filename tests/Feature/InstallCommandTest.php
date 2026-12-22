@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
 use Dotenv\Dotenv;
+use Illuminate\Container\Container;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
+use ReflectionProperty;
 use RuntimeException;
-use Tsitsishvili\ElasticAudit\Console\InstallCommand;
+use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchInstaller;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\FakeLogElasticsearchClient;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
@@ -26,6 +28,16 @@ class InstallCommandTest extends TestCase
         'metrics'  => 'Performance     requests, queries, jobs (APM)',
         'profiles' => 'PHP profiles    part of Performance; needs Excimer or XHProf',
         'mcp'      => 'MCP server      ask Claude/ChatGPT; needs laravel/mcp',
+    ];
+
+    private const MIGRATE = 'Run php artisan migrate now?';
+
+    private const STORAGE = 'Which storage do you want to install?';
+
+    private const STORAGE_CHOICES = [
+        'elasticsearch' => 'Elasticsearch (installed)',
+        'database'      => 'Database',
+        'file'          => 'Log files',
     ];
 
     private const LOGIN = 'How does the app log in to Elasticsearch?';
@@ -74,7 +86,9 @@ class InstallCommandTest extends TestCase
     {
         $this->skipWithoutEnvWriter();
 
-        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])->assertSuccessful();
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
+            ->assertSuccessful();
 
         $this->assertFileExists(config_path('log_elasticsearch.php'));
         $this->assertFileExists(config_path('http_logs.php'));
@@ -83,15 +97,21 @@ class InstallCommandTest extends TestCase
         $this->assertFileDoesNotExist(config_path('activity_logs.php'));
         $this->assertFileDoesNotExist(config_path('elastic_audit_metrics.php'));
         $this->assertFileDoesNotExist(config_path('elastic_audit_mcp.php'));
+        $this->assertFileDoesNotExist(config_path('audit_database.php'));
+        $this->assertDirectoryDoesNotExist(database_path('migrations'));
 
         $env = $this->env('.env');
         $this->assertSame('true', $env['HTTP_LOGS_ENABLED']);
+        $this->assertSame('elasticsearch', $env['HTTP_LOGS_DRIVER']);
         $this->assertArrayNotHasKey('ACTIVITY_LOGS_ENABLED', $env);
+        $this->assertArrayNotHasKey('ACTIVITY_LOGS_DRIVER', $env);
     }
 
     public function test_fresh_http_config_points_at_the_published_enums(): void
     {
-        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])->assertSuccessful();
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
+            ->assertSuccessful();
 
         $config = require config_path('http_logs.php');
 
@@ -108,6 +128,7 @@ class InstallCommandTest extends TestCase
         file_put_contents(config_path('http_logs.php'), $custom);
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('Kept '.config_path('http_logs.php'))
             ->expectsOutputToContain('Published '.config_path('log_elasticsearch.php'))
             ->assertSuccessful();
@@ -121,6 +142,7 @@ class InstallCommandTest extends TestCase
 
         $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
             ->expectsChoice(self::CHECKLIST, ['http', 'mcp'], self::FEATURE_CHOICES)
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->assertSuccessful();
 
         $env = $this->env('.env');
@@ -129,24 +151,6 @@ class InstallCommandTest extends TestCase
         $this->assertSame('false', $env['ELASTIC_AUDIT_METRICS_ENABLED']);
         $this->assertSame('false', $env['ELASTIC_AUDIT_PROFILES_ENABLED']);
         $this->assertSame('true', $env['ELASTIC_AUDIT_MCP_ENABLED']);
-    }
-
-    public function test_enabled_features_reflect_current_switches(): void
-    {
-        config([
-            'activity_logs.enabled'                  => true,
-            'http_logs.enabled'                      => true,
-            'elastic_audit_metrics.enabled'          => false,
-            'elastic_audit_metrics.profiles.enabled' => true,
-            'elastic_audit_mcp.enabled'              => false,
-        ]);
-        $command = $this->app->make(InstallCommand::class);
-
-        $this->assertSame(['activity', 'http'], $command->enabledFeatures());
-
-        config(['elastic_audit_metrics.enabled' => true]);
-
-        $this->assertSame(['activity', 'http', 'metrics', 'profiles'], $command->enabledFeatures());
     }
 
     public function test_profiles_flag_adds_performance(): void
@@ -201,6 +205,7 @@ class InstallCommandTest extends TestCase
 
         $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
             ->expectsChoice(self::CHECKLIST, ['activity'], self::FEATURE_CHOICES)
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->assertSuccessful();
 
         $this->assertSame($fake, $this->app->make(LogElasticsearchClientInterface::class));
@@ -223,37 +228,18 @@ class InstallCommandTest extends TestCase
         $this->assertStringNotContainsString('p@ss', (string) file_get_contents($this->directory.'/.env.example'));
     }
 
-    public function test_missing_env_prints_the_lines(): void
-    {
-        unlink($this->directory.'/.env');
-
-        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true, '--no-interaction' => true])
-            ->expectsOutputToContain('HTTP_LOGS_ENABLED=true')
-            ->assertSuccessful();
-
-        $this->assertFileDoesNotExist($this->directory.'/.env');
-    }
-
     public function test_malformed_env_is_left_alone_and_the_lines_are_printed(): void
     {
         // phpdotenv below 5.8 skips an unterminated quote, but every version rejects a name with a space.
         file_put_contents($this->directory.'/.env', "APP NAME=x\n");
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('could not be parsed')
             ->expectsOutputToContain('HTTP_LOGS_ENABLED=true')
             ->assertSuccessful();
 
         $this->assertSame("APP NAME=x\n", file_get_contents($this->directory.'/.env'));
-    }
-
-    public function test_default_app_name_warns(): void
-    {
-        config(['app.name' => 'Laravel']);
-
-        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true, '--no-interaction' => true])
-            ->expectsOutputToContain('grouped by app name')
-            ->assertExitCode(0);
     }
 
     public function test_creates_policy_and_missing_indexes_then_runs_health(): void
@@ -278,6 +264,7 @@ class InstallCommandTest extends TestCase
         $fake->aliases = [config('activity_logs.index_alias_write')];
 
         $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'yes')
             ->expectsOutputToContain('php artisan activity-logs:rollover')
             ->assertExitCode(0);
@@ -291,6 +278,7 @@ class InstallCommandTest extends TestCase
         $fake = $this->fakeCluster();
 
         $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsConfirmation(sprintf(self::CONFIRM, '1 index'), 'no')
             ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
             ->expectsOutputToContain('php artisan activity-logs:create-index')
@@ -307,6 +295,7 @@ class InstallCommandTest extends TestCase
         $fake->reachable = false;
 
         $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('https://es.test:9201')
             ->expectsOutputToContain('php artisan activity-logs:create-index')
             ->assertExitCode(0);
@@ -321,6 +310,7 @@ class InstallCommandTest extends TestCase
         $this->bindUntouchableClient();
 
         $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('php artisan elastic-audit:lifecycle-policy')
             ->expectsOutputToContain('php artisan activity-logs:create-index')
             ->expectsOutputToContain('php artisan elastic-audit:metrics:create-index')
@@ -340,6 +330,7 @@ class InstallCommandTest extends TestCase
         $this->bindUntouchableClient();
 
         $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('config:clear')
             ->expectsOutputToContain('php artisan activity-logs:create-index')
             ->assertExitCode(0);
@@ -396,6 +387,7 @@ class InstallCommandTest extends TestCase
         ]);
 
         $this->artisan('elastic-audit:install', ['--activity' => true, '--profiles' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('php artisan queue:work --queue=default,elastic-audit-metrics')
             ->assertExitCode(0);
     }
@@ -403,26 +395,9 @@ class InstallCommandTest extends TestCase
     public function test_next_steps_mention_dashboard_and_mcp_auth(): void
     {
         $this->artisan('elastic-audit:install', ['--activity' => true, '--mcp' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsOutputToContain('Dashboard::auth')
             ->expectsOutputToContain('ElasticAuditMcp::auth')
-            ->assertExitCode(0);
-    }
-
-    public function test_next_steps_name_the_mcp_auth_guard(): void
-    {
-        config(['auth.guards.sanctum' => ['driver' => 'session', 'provider' => 'users']]);
-
-        $this->artisan('elastic-audit:install', ['--mcp' => true, '--no-elasticsearch' => true])
-            ->expectsOutputToContain('MCP server: people log in through the sanctum auth guard. Claude and ChatGPT log in over OAuth, which needs Passport. See MCP.md#login-oauth-for-claude-and-chatgpt')
-            ->doesntExpectOutputToContain('ELASTIC_AUDIT_MCP_GUARD')
-            ->assertExitCode(0);
-    }
-
-    public function test_next_steps_say_when_no_mcp_auth_guard_can_be_chosen(): void
-    {
-        $this->artisan('elastic-audit:install', ['--mcp' => true, '--no-elasticsearch' => true])
-            ->expectsOutputToContain('MCP server: no auth guard for the route: config/auth.php defines neither an api nor a sanctum guard. Set ELASTIC_AUDIT_MCP_GUARD to one of its guards. See MCP.md#login-oauth-for-claude-and-chatgpt')
-            ->doesntExpectOutputToContain('people log in through')
             ->assertExitCode(0);
     }
 
@@ -432,11 +407,25 @@ class InstallCommandTest extends TestCase
         // A faked console would also swallow the JSON health report the installer reads, so use a real one.
         $this->withoutMockingConsoleOutput();
 
-        $this->assertSame(0, Artisan::call('elastic-audit:install', ['--mcp' => true, '--no-interaction' => true]));
+        // --mcp alone sets up no storage, so it reports no health; activity logs on Elasticsearch do.
+        $this->assertSame(0, Artisan::call('elastic-audit:install', ['--activity' => true, '--mcp' => true, '--no-interaction' => true]));
         $output = Artisan::output();
 
         $this->assertStringContainsString('  - Health: MCP: no auth guard for the route', $output);
         $this->assertStringNotContainsString('MCP server: no auth guard for the route', $output);
+    }
+
+    public function test_the_one_installed_storage_is_used_when_nothing_more_is_ticked(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(ElasticsearchInstaller::class);
+
+        // No question asks where to store the logs; an unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--no-elasticsearch' => true])
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
+            ->assertSuccessful();
+
+        $this->assertSame('elasticsearch', $this->env('.env')['ACTIVITY_LOGS_DRIVER']);
     }
 
     protected function defineEnvironment($app): void
@@ -448,9 +437,36 @@ class InstallCommandTest extends TestCase
         $app->useConfigPath($this->directory.'/config');
         $app->useAppPath($this->directory.'/app');
         $app->usePublicPath($this->directory.'/public');
+        $app->useDatabasePath($this->directory.'/database');
         $app->useEnvironmentPath($this->directory);
         $app['config']->set('app.name', 'shop');
         $app['config']->set('log_elasticsearch.hosts.0', ['host' => 'es.test', 'port' => 9201, 'scheme' => 'https']);
+    }
+
+    /** Replace the tagged storage installers with the given ones, in this order. */
+    private function useInstallers(string ...$installers): void
+    {
+        $tags = new ReflectionProperty(Container::class, 'tags');
+        $all  = $tags->getValue($this->app);
+
+        $all['elastic-audit.installers'] = $installers;
+
+        $tags->setValue($this->app, $all);
+    }
+
+    /** An empty in-memory database as the default connection, for runs that migrate. */
+    private function useMemoryDatabase(): void
+    {
+        config([
+            'database.connections.install' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
+            'database.default'             => 'install',
+        ]);
+    }
+
+    /** @return list<string> the published migration files, in the order they run */
+    private function migrations(): array
+    {
+        return array_map('basename', glob(database_path('migrations/*.php')) ?: []);
     }
 
     /** A cluster double that records the setup calls; aliases put during the run count as existing. */
@@ -538,6 +554,7 @@ class InstallCommandTest extends TestCase
     {
         return $this->artisan('elastic-audit:install', ['--no-elasticsearch' => true])
             ->expectsChoice(self::CHECKLIST, ['activity'], self::FEATURE_CHOICES)
+            ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
             ->expectsQuestion('Elasticsearch URL', 'https://es.internal:9201')
             ->expectsChoice(self::LOGIN, 'Username and password', self::LOGIN_CHOICES)
             ->expectsQuestion('Elasticsearch username', 'elastic')

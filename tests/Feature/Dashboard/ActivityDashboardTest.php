@@ -106,7 +106,7 @@ class ActivityDashboardTest extends TestCase
         ] as $url) {
             $this->get($url)
                 ->assertOk()
-                ->assertSee('Failed to query Elasticsearch. Check the application log for details.')
+                ->assertSee('Failed to query the audit log store. Check the application log for details.')
                 ->assertDontSee('elastic.internal')
                 ->assertDontSee('private-index');
         }
