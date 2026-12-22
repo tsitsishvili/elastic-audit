@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README, the upgrade guide and the contributor documents list the file driver (`tsitsishvili/audit-file`) next to
+  the database driver, and link to the guide in audit-core for each feature.
+
+### Fixed
+
+- The security policy named `6.x` as the supported line; it is `7.x`.
+- The upgrade guide said performance monitoring has no driver setting. `ELASTIC_AUDIT_METRICS_DRIVER` selects its
+  store, and this package is the only one.
+- The contributing guide's `composer.local.json` example gave audit-core a version that does not satisfy `^1.2`.
+
 ## [7.0.0] - 2026-12-22
 
 HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is now the
