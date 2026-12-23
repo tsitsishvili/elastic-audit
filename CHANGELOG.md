@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PHP 8.6 is supported and tested in CI. It needs Laravel 13: on PHP 8.6, Laravel 12 (through 12.78.0) fails as soon
+  as a session starts, so CI leaves out the lowest-dependencies run there. The `^8.2` constraint already allowed
+  PHP 8.6, and no code needed to change.
+
 ### Changed
 
+- CI validates the active `v7.x` branch: it runs for pushes to it and for pull requests into it, as it did only for
+  `main` and `dev`.
 - The README, the upgrade guide and the contributor documents list the file driver (`tsitsishvili/audit-file`) next to
   the database driver, and link to the guide in audit-core for each feature.
 

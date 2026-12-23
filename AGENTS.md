@@ -57,7 +57,7 @@ provider is `Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServi
 
 ## Commands
 
-Tests need PHP 8.4.
+Tests need PHP 8.4 or later.
 
 ```bash
 composer test                       # phpunit
