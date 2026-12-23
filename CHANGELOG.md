@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.1] - 2026-12-24
+
+No change to the package's PHP code or config.
+
 ### Added
 
 - PHP 8.6 is supported and tested in CI. It needs Laravel 13: on PHP 8.6, Laravel 12 (through 12.78.0) fails as soon
@@ -769,7 +773,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.1...HEAD
+[7.0.1]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...v7.0.0
 [6.1.3]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...v6.1.3
 [6.1.2]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.1...v6.1.2
