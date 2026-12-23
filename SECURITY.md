@@ -3,9 +3,13 @@
 Elastic Audit handles headers, payloads, model changes, actor identifiers, and operational errors that may contain
 sensitive data. Security reports are treated as a priority even when the affected behavior does not execute code.
 
+This repository is the Elasticsearch storage driver. Capture, redaction and the dashboards are in
+`tsitsishvili/audit-core`, which has [its own policy](https://github.com/tsitsishvili/audit-core/blob/main/SECURITY.md)
+with the same security model and its own supported line.
+
 ## Supported Versions
 
-Only the latest stable major release receives security fixes. The currently supported line is `6.x`. Older major
+Only the latest stable major release receives security fixes. The currently supported line is `7.x`. Older major
 versions should be upgraded before reporting a version-specific problem unless their release notes explicitly state
 otherwise.
 

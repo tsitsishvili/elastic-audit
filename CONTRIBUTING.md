@@ -10,13 +10,16 @@ Before contributing, read the [Coding Standards](CODING_STANDARDS.md).
 metrics and profile store behind audit-core's application performance monitoring. The logging API, redaction, queued
 writes, dashboards, MCP server, installer, health command and the test kit live in
 [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core); the database driver is
-[`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database). Each is its own repository.
+[`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) and the file driver is
+[`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file). Each is its own repository.
 
 - A change the driver needs from core, such as a new contract method or a shared data object, goes to audit-core first
   and is tagged before this repository raises its `tsitsishvili/audit-core` constraint.
 - Every class keeps the `Tsitsishvili\ElasticAudit\` namespace, whichever repository holds it.
-- Documentation of core features (logging, redaction, dashboards, MCP) belongs in audit-core. Link to it with absolute
-  GitHub URLs.
+- Documentation of core features (logging, redaction, dashboards, MCP, performance monitoring) belongs in audit-core:
+  its [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md) and guides. Link to it with absolute
+  GitHub URLs. This repository's [README](README.md) holds the Elasticsearch facts, and [UPGRADE.md](UPGRADE.md) the
+  steps of every breaking change.
 
 ## Local Setup
 
@@ -39,11 +42,11 @@ To work against a local checkout of audit-core instead of its tag, keep a gitign
 `composer.json` with a path repository for the sibling checkout, never committed.
 
 ```json
-"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.1.x-dev"}}}]
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.2.x-dev"}}}]
 ```
 
 The `versions` option is needed because a checkout on a topic branch reads as `dev-<branch>`, which does not satisfy
-`^1.1.1`.
+`^1.2`.
 
 ```bash
 COMPOSER=composer.local.json composer update
