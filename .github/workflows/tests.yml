@@ -2,10 +2,10 @@ name: Tests
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, v7.x]
     tags: ['v*']
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, v7.x]
 
 # Cancel superseded runs on the same ref to save CI minutes.
 concurrency:

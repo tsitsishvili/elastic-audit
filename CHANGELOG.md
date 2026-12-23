@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI validates the active `v7.x` branch: it runs for pushes to it and for pull requests into it, as it did only for
+  `main` and `dev`.
 - The README, the upgrade guide and the contributor documents list the file driver (`tsitsishvili/audit-file`) next to
   the database driver, and link to the guide in audit-core for each feature.
 
