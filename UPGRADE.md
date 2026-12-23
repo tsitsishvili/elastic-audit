@@ -1,15 +1,18 @@
 # Upgrade Guide
 
-This document lists notable behavior changes and any steps required when upgrading.
-For the full list of changes see the [Changelog](CHANGELOG.md).
+This document lists notable behavior changes and any steps required when upgrading. For the full list of changes see the
+[Changelog](CHANGELOG.md). Since 7.0 the core has its own repository and
+[changelog](https://github.com/tsitsishvili/audit-core/blob/main/CHANGELOG.md); the [README](README.md#packages) lists
+the packages.
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
 ## Upgrading from 6.x
 
-7.0.0 is a major release: HTTP logs and activity logs can be stored in a database as well as in Elasticsearch, and the
-package is now the Elasticsearch driver of a shared core, `tsitsishvili/audit-core`. An existing `^6.0` constraint does
-not pick it up. Require it with:
+7.0.0 is a major release: HTTP logs and activity logs can be stored in a database or in log files as well as in
+Elasticsearch, and the package is now the Elasticsearch driver of a shared core,
+[`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core#readme). An existing `^6.0` constraint does not
+pick it up. Require it with:
 
 ```bash
 composer require tsitsishvili/elastic-audit:^7.0
@@ -149,13 +152,25 @@ records stay in Elasticsearch: nothing is copied between stores, and the dashboa
 subsystem's current driver. See [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage) for how the driver differs from
 Elasticsearch.
 
-**Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the trace page) has no driver setting
-and needs the Elasticsearch driver and its connection whichever driver the logs use.
+**Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the spans on the trace page) needs a
+metrics store, and this package is the only one, so it needs the Elasticsearch driver and its connection whichever
+driver the logs use.
 
 An application that stores both subsystems in a database and does not use performance monitoring can replace
 `tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.1`, which leaves out the Elasticsearch client (the
 two have their own version lines). The Elasticsearch commands (`*:create-index`, `*:rollover`,
 `elastic-audit:lifecycle-policy`) go with it, so remove them from deploy scripts first.
+
+### Optional: store a subsystem in log files
+
+The file driver is a third package, [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme). It
+stores logs in daily JSON Lines files and suits a small application on one server, not a high volume. Install it next to
+this package with `composer require tsitsishvili/audit-file`, set `HTTP_LOGS_DRIVER=file` or
+`ACTIVITY_LOGS_DRIVER=file`, schedule the same two prune commands daily, restart the queue workers and run
+`php artisan elastic-audit:health`. `php artisan elastic-audit:install --http --http-driver=file` does the setup for a
+subsystem. As with the database driver, existing records stay in Elasticsearch. See
+[File Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#file-storage) for the files and the
+driver's limits.
 
 ## Upgrading from 6.1.2
 

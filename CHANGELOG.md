@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.1] - 2026-12-24
+
+No change to the package's PHP code or config.
+
+### Added
+
+- PHP 8.6 is supported and tested in CI. It needs Laravel 13: on PHP 8.6, Laravel 12 (through 12.78.0) fails as soon
+  as a session starts, so CI leaves out the lowest-dependencies run there. The `^8.2` constraint already allowed
+  PHP 8.6, and no code needed to change.
+
+### Changed
+
+- CI validates the active `v7.x` branch: it runs for pushes to it and for pull requests into it, as it did only for
+  `main` and `dev`.
+- The README, the upgrade guide and the contributor documents list the file driver (`tsitsishvili/audit-file`) next to
+  the database driver, and link to the guide in audit-core for each feature.
+
+### Fixed
+
+- The security policy named `6.x` as the supported line; it is `7.x`.
+- The upgrade guide said performance monitoring has no driver setting. `ELASTIC_AUDIT_METRICS_DRIVER` selects its
+  store, and this package is the only one.
+- The contributing guide's `composer.local.json` example gave audit-core a version that does not satisfy `^1.2`.
+
 ## [7.0.0] - 2026-12-22
 
 HTTP logs and activity logs can now be stored in a database as well as in Elasticsearch, and the package is now the
@@ -749,7 +773,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.1...HEAD
+[7.0.1]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...v7.0.0
 [6.1.3]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...v6.1.3
 [6.1.2]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.1...v6.1.2

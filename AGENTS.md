@@ -18,10 +18,15 @@ commands. APM itself (capture, the Performance dashboard, `config/elastic_audit_
 | `tsitsishvili/audit-core`     | Capture, redaction, queued jobs, dashboards and assets, MCP, installer, health command, the test kit.  |
 | `tsitsishvili/elastic-audit`  | This repository: the Elasticsearch driver, including the metrics and profile stores.                   |
 | `tsitsishvili/audit-database` | The database driver.                                                                                   |
+| `tsitsishvili/audit-file`     | The file driver: daily JSON Lines files.                                                               |
 
-The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php`),
-`routes/` and `resources/boost`. The provider is
-`Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider`.
+The repositories are [audit-core](https://github.com/tsitsishvili/audit-core),
+[audit-database](https://github.com/tsitsishvili/audit-database) and
+[audit-file](https://github.com/tsitsishvili/audit-file); local work expects audit-core checked out next to this one,
+at `../audit-core`.
+
+The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php`) and `resources/boost`. The
+provider is `Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider`.
 
 ## Rules
 
@@ -39,15 +44,20 @@ The Elasticsearch code is at the root: `src/`, `config/` (`log_elasticsearch.php
 
   Its lock, `composer.local.lock`, is gitignored too.
 - Documentation of core features lives in audit-core. Link to it with absolute GitHub URLs; keep only this driver's
-  facts (config, commands, indexes, APM storage) in this repository's `README.md`. The performance monitoring guide is
-  [METRICS.md in audit-core](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+  facts (config, commands, indexes, APM storage) in this repository's [README.md](README.md). The guides are
+  [AUDIT_LOGS.md](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md),
+  [ACTIVITY_LOGS.md](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md),
+  [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) and, for performance monitoring,
+  [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
+- A breaking change gets its steps in [UPGRADE.md](UPGRADE.md). Follow [CONTRIBUTING.md](CONTRIBUTING.md),
+  [CODING_STANDARDS.md](CODING_STANDARDS.md) and the threat model in [SECURITY.md](SECURITY.md).
 - Never store raw secrets, tokens, passwords, full payment data or unredacted authorization headers, and never put SQL
   bindings, HTTP bodies, query strings, URL credentials or error messages in metric documents.
 - Keep logging failures isolated from application behavior.
 
 ## Commands
 
-Tests need PHP 8.4.
+Tests need PHP 8.4 or later.
 
 ```bash
 composer test                       # phpunit
@@ -64,4 +74,4 @@ ELASTICSEARCH_INTEGRATION=1 ELASTICSEARCH_URL=http://127.0.0.1:9200 \
 ```
 
 Add or update tests when changing commands, mappings, the store implementations, metrics or profiles, and update
-`CHANGELOG.md` under `[Unreleased]` for every notable change.
+[CHANGELOG.md](CHANGELOG.md) under `[Unreleased]` for every notable change.

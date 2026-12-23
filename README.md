@@ -7,8 +7,8 @@
 **The Elasticsearch storage driver for Elastic Audit: audit logs for the third-party API calls your Laravel app makes,
 with the secrets removed before anything is stored.**
 
-`tsitsishvili/elastic-audit` is built on [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core), which
-holds capture, redaction, the queued jobs, the dashboards and the MCP server. This package stores HTTP logs and
+`tsitsishvili/elastic-audit` is built on [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core#readme),
+which holds capture, redaction, the queued jobs, the dashboards and the MCP server. This package stores HTTP logs and
 activity logs in Elasticsearch 8 or 9, manages their indexes and lifecycle policy, and provides the Elasticsearch
 metrics and profile store behind audit-core's application performance monitoring (APM), whichever driver the logs use.
 
@@ -26,8 +26,20 @@ metrics and profile store behind audit-core's application performance monitoring
   performance monitoring: indexes, rollover and lifecycle. See [Performance monitoring storage](#performance-monitoring-storage).
 
 Logging an outgoing request, recording activity, redaction, the HTTP and activity dashboards, the MCP server and
-performance monitoring itself (capture, the Performance dashboard, trace search, profiles) are core features, documented
-in audit-core. They work the same with this driver or the database driver.
+performance monitoring itself (capture, the Performance dashboard, trace search, profiles) are core features,
+[documented in audit-core](#features-documented-in-audit-core). The logging features work the same whichever driver
+stores the logs.
+
+## Packages
+
+Elastic Audit is one core and three storage drivers, each in its own repository:
+
+| Package | Role |
+|---|---|
+| [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core#readme) | The core: capture, redaction, queued writes, dashboards, the MCP server, the installer and the health command |
+| [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | The Elasticsearch driver, and the metrics and profile store behind performance monitoring. This repository |
+| [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) | The database driver: MySQL, MariaDB, PostgreSQL or SQLite |
+| [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) | The file driver: daily JSON Lines files on one server |
 
 ## Install
 
@@ -38,12 +50,16 @@ php artisan elastic-audit:install
 
 Composer installs `tsitsishvili/audit-core` with it. The installer asks which features to enable, publishes the config
 files, writes `.env`, creates the lifecycle policy and the missing indexes, and ends with what is left to do. Run a
-queue worker for the logs queue afterwards. For the installer's options and the manual steps, see audit-core's
+queue worker for the logs queue afterwards. Starting from the core alone, the installer can also fetch this package. For
+the installer's options, see audit-core's
+[README](https://github.com/tsitsishvili/audit-core/blob/main/README.md#installer); for the manual steps, its
 [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#installation).
 
 Requirements:
 
-- PHP `^8.2` and Laravel `^12.0 || ^13.0`
+- PHP `^8.2` and Laravel `^12.0 || ^13.0`. PHP 8.6 needs Laravel 13: on PHP 8.6, Laravel 12 fails as soon as a
+  session starts.
+- `tsitsishvili/audit-core` `^1.2`, which Composer installs with this package
 - Elasticsearch 8 or 9, through its PHP client `^8.5 || ^9.0`, which this package installs
 - A queue worker, because logs and enabled metrics are written through queued jobs
 - Optional, for profiles: `ext-excimer` (recommended) or `ext-xhprof`. Metrics and tracing work without them.
@@ -125,28 +141,45 @@ captured and how to configure it. The driver is `ELASTIC_AUDIT_METRICS_DRIVER` (
 
 ## Features documented in audit-core
 
-- [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md): what audit-core is, its install, and the
-  config files and settings of HTTP logs, activity logs and the MCP server.
+- [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md): what audit-core is, its install, the config
+  files and settings of HTTP logs, activity logs and the MCP server, and the
+  [installer](https://github.com/tsitsishvili/audit-core/blob/main/README.md#installer).
 - [AGENTS.md](https://github.com/tsitsishvili/audit-core/blob/main/AGENTS.md): the guide for AI coding agents
   integrating Elastic Audit, with the rules, examples and safety invariants.
 - [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md): logging outgoing requests and
-  incoming callbacks, redaction, sampling, dashboards, queues and troubleshooting.
+  incoming callbacks, redaction, sampling, dashboards, queues and troubleshooting. Its Elasticsearch parts are
+  [Create Elasticsearch Index](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#create-elasticsearch-index),
+  [Lifecycle, Rollover, and Health](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#lifecycle-rollover-and-health)
+  and
+  [Searching Logs in Elasticsearch](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#searching-logs-in-elasticsearch).
 - [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md): manual logging, the
   `ActivityLoggable` trait and the activity dashboard.
 - [MCP Server Guide](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md): the optional read-only MCP server.
+- [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md): application performance monitoring,
+  which this package stores; see [Performance monitoring storage](#performance-monitoring-storage).
 
 ## Not running Elasticsearch?
 
-[`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) is the other storage driver. It stores
-logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+ and does not need the Elasticsearch client. Metrics,
-profiles and the Performance pages need a metrics store, and today this package is the only one, whichever driver the
-logs use. Records are never moved between stores: switching a subsystem to another driver starts it on an empty store.
+Two other storage drivers need no Elasticsearch client:
+
+- [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) stores logs in MySQL 8+,
+  MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+. See
+  [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage).
+- [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) stores logs in daily JSON Lines files,
+  for a small application on one server. See
+  [File Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#file-storage).
+
+The driver is chosen per subsystem (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`), so one application can use more than
+one. Metrics, profiles and the Performance pages need a metrics store, and today this package is the only one,
+whichever driver the logs use. Records are never moved between stores: switching a subsystem to another driver starts
+it on an empty store.
 
 ## Project Documents
 
 - [Changelog](CHANGELOG.md)
 - [Upgrade Guide](UPGRADE.md)
 - [Security Policy and Threat Model](SECURITY.md)
+- [Agent Guide](AGENTS.md), for AI coding agents working in this repository
 - [Contributing](https://github.com/tsitsishvili/elastic-audit/blob/main/CONTRIBUTING.md)
 - [Coding Standards](https://github.com/tsitsishvili/elastic-audit/blob/main/CODING_STANDARDS.md)
 
@@ -163,8 +196,8 @@ avoid `dev-main` in production:
 }
 ```
 
-`tsitsishvili/audit-core` and `tsitsishvili/audit-database` have their own 1.x version line. Breaking changes and the
-steps they need are in the [Upgrade Guide](UPGRADE.md).
+`tsitsishvili/audit-core`, `tsitsishvili/audit-database` and `tsitsishvili/audit-file` have their own 1.x version
+lines. Breaking changes and the steps they need are in the [Upgrade Guide](UPGRADE.md).
 
 ## License
 
