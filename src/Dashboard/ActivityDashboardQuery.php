@@ -131,6 +131,7 @@ class ActivityDashboardQuery
                     'by_action'        => ['terms' => ['field' => 'action', 'size' => 20]],
                     'distinct_actions' => ['cardinality' => ['field' => 'action']],
                     'by_actor'         => ['terms' => ['field' => 'actor.type', 'size' => 10]],
+                    'by_source'        => ['terms' => ['field' => 'source.name', 'size' => 20]],
                     'success'          => ['terms' => ['field' => 'success', 'size' => 2]],
                     'over_time'        => [
                         'date_histogram' => $dateHistogram,
@@ -155,11 +156,14 @@ class ActivityDashboardQuery
             'body'  => [
                 'size' => 0,
                 'aggs' => [
-                    'actions'      => ['terms' => ['field' => 'action', 'size' => 100]],
-                    'actor_types'  => ['terms' => ['field' => 'actor.type', 'size' => 10]],
-                    'entity_types' => ['terms' => ['field' => 'entity.type', 'size' => 50]],
-                    'services'     => ['terms' => ['field' => 'service.name', 'size' => 100]],
-                    'executions'   => ['terms' => ['field' => 'execution.type', 'size' => 10]],
+                    'actions'         => ['terms' => ['field' => 'action', 'size' => 100]],
+                    'actor_types'     => ['terms' => ['field' => 'actor.type', 'size' => 10]],
+                    'entity_types'    => ['terms' => ['field' => 'entity.type', 'size' => 50]],
+                    'services'        => ['terms' => ['field' => 'service.name', 'size' => 100]],
+                    'executions'      => ['terms' => ['field' => 'execution.type', 'size' => 10]],
+                    'source_names'    => ['terms' => ['field' => 'source.name', 'size' => 200]],
+                    'source_apps'     => ['terms' => ['field' => 'source.app', 'size' => 50]],
+                    'source_runtimes' => ['terms' => ['field' => 'source.runtime', 'size' => 10]],
                 ],
             ],
         ]);
@@ -167,11 +171,14 @@ class ActivityDashboardQuery
         $aggs = $result['aggregations'] ?? [];
 
         return [
-            'actions'      => array_column($aggs['actions']['buckets'] ?? [], 'key'),
-            'actor_types'  => array_column($aggs['actor_types']['buckets'] ?? [], 'key'),
-            'entity_types' => array_column($aggs['entity_types']['buckets'] ?? [], 'key'),
-            'services'     => array_column($aggs['services']['buckets'] ?? [], 'key'),
-            'executions'   => array_column($aggs['executions']['buckets'] ?? [], 'key'),
+            'actions'         => array_column($aggs['actions']['buckets'] ?? [], 'key'),
+            'actor_types'     => array_column($aggs['actor_types']['buckets'] ?? [], 'key'),
+            'entity_types'    => array_column($aggs['entity_types']['buckets'] ?? [], 'key'),
+            'services'        => array_column($aggs['services']['buckets'] ?? [], 'key'),
+            'executions'      => array_column($aggs['executions']['buckets'] ?? [], 'key'),
+            'source_names'    => array_column($aggs['source_names']['buckets'] ?? [], 'key'),
+            'source_apps'     => array_column($aggs['source_apps']['buckets'] ?? [], 'key'),
+            'source_runtimes' => array_column($aggs['source_runtimes']['buckets'] ?? [], 'key'),
         ];
     }
 
@@ -190,6 +197,9 @@ class ActivityDashboardQuery
             'service'        => 'service.name',
             'execution_type' => 'execution.type',
             'execution_name' => 'execution.name',
+            'source'         => 'source.name',
+            'source_app'     => 'source.app',
+            'source_runtime' => 'source.runtime',
         ];
 
         foreach ($termFields as $key => $field) {

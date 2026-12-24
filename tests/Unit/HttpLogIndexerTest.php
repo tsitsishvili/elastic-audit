@@ -114,6 +114,24 @@ class HttpLogIndexerTest extends TestCase
         $this->assertSame('App\\Http\\Controllers\\OrderController@store', $captured['execution']['action']);
     }
 
+    public function test_document_includes_the_source(): void
+    {
+        $captured = null;
+
+        $this->logClient
+            ->expects($this->once())
+            ->method('index')
+            ->with($this->callback(function (array $p) use (&$captured): bool {
+                $captured = $p['body'];
+
+                return true;
+            }));
+
+        $this->indexer->index($this->makeLogData());
+
+        $this->assertSame(['app' => 'orders', 'runtime' => 'http', 'name' => 'orders:http'], $captured['source']);
+    }
+
     public function test_indexes_legacy_queued_data_without_source_property(): void
     {
         $legacyData = $this->withoutProperties($this->makeLogData(), ['source']);
@@ -122,7 +140,12 @@ class HttpLogIndexerTest extends TestCase
             ->expects($this->once())
             ->method('index')
             ->with($this->callback(fn (array $p): bool => $p['body']['service']['name'] === null
-                && $p['body']['execution']['type'] === null));
+                && $p['body']['execution']['type'] === null
+                && $p['body']['source'] === [
+                    'app'     => null,
+                    'runtime' => null,
+                    'name'    => null,
+                ]));
 
         $this->indexer->index($legacyData);
     }
@@ -235,6 +258,9 @@ class HttpLogIndexerTest extends TestCase
                     name: 'orders.store',
                     action: 'App\\Http\\Controllers\\OrderController@store',
                 ),
+                sourceApp: 'orders',
+                sourceRuntime: 'http',
+                sourceName: 'orders:http',
             ),
         );
     }

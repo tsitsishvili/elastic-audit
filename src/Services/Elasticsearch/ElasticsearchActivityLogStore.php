@@ -69,6 +69,12 @@ final class ElasticsearchActivityLogStore implements ActivityLogStore
             $actorTypes[(string) $bucket['key']] = (int) ($bucket['doc_count'] ?? 0);
         }
 
+        $sources = [];
+
+        foreach ($aggs['by_source']['buckets'] ?? [] as $bucket) {
+            $sources[(string) $bucket['key']] = (int) ($bucket['doc_count'] ?? 0);
+        }
+
         $timezone = (string) ($filters['timezone'] ?? 'UTC');
         $buckets  = [];
 
@@ -90,6 +96,7 @@ final class ElasticsearchActivityLogStore implements ActivityLogStore
             distinctActions: (int) ($aggs['distinct_actions']['value'] ?? count($actions)),
             actorTypes: $actorTypes,
             buckets: $buckets,
+            sources: $sources,
         );
     }
 

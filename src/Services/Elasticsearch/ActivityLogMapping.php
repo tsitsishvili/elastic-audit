@@ -36,6 +36,13 @@ class ActivityLogMapping
                         'action' => ['type' => 'keyword'],
                     ],
                 ],
+                'source' => [
+                    'properties' => [
+                        'app'     => ['type' => 'keyword'],
+                        'runtime' => ['type' => 'keyword'],
+                        'name'    => ['type' => 'keyword'],
+                    ],
+                ],
                 'trace' => [
                     'properties' => [
                         'id'          => ['type' => 'keyword'],

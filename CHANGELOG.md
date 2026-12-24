@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-24
+
+### Added
+
+- HTTP and activity log entries store which application and runtime wrote them: `source.app`, `source.runtime`
+  (`http`, `queue`, `schedule` or `cli`) and `source.name`, such as `api:queue`, all mapped as `keyword`. Set the
+  application with `ELASTIC_AUDIT_SOURCE_APP`.
+- Both stores filter by `source`, `source_app` and `source_runtime`, list the stored values for the filter dropdowns,
+  and count the top 20 sources in their overviews.
+- `elastic-audit:health` names the create-index command to run when a write index or index template is behind the
+  package's mapping.
+
+### Changed
+
+- The HTTP log schema version is 6 and the activity log schema version is 5. The mappings are strict, so roll the write
+  indexes over with `http-logs:create-index` and `activity-logs:create-index` before the new code handles traffic or
+  jobs. See the [Upgrade Guide](UPGRADE.md#upgrading-from-70-to-71).
+- 7.1 requires `tsitsishvili/audit-core` ^1.4.
+
 ## [7.0.1] - 2026-12-24
 
 No change to the package's PHP code or config.
@@ -773,7 +792,8 @@ Initial stable release. Provides two independent subsystems on a shared Elastics
 - Raised the minimum `elasticsearch/elasticsearch` constraint to `^8.5`, the first release where `Client` implements the `ClientInterface` the package type-hints; earlier 8.x versions failed at container resolution.
 - Added an explicit `guzzlehttp/psr7: ^2.0` requirement to guarantee the PSR-17 factory used by the Elasticsearch transport is present.
 
-[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.1...HEAD
+[Unreleased]: https://github.com/tsitsishvili/elastic-audit/compare/v7.1.0...HEAD
+[7.1.0]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.1...v7.1.0
 [7.0.1]: https://github.com/tsitsishvili/elastic-audit/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.3...v7.0.0
 [6.1.3]: https://github.com/tsitsishvili/elastic-audit/compare/v6.1.2...v6.1.3

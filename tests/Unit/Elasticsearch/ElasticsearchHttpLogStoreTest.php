@@ -130,6 +130,25 @@ class ElasticsearchHttpLogStoreTest extends TestCase
         $this->assertNull($o->latencyP95Ms);
     }
 
+    public function test_overview_counts_the_sources(): void
+    {
+        $client                 = new FakeLogElasticsearchClient;
+        $client->searchResponse = [
+            'hits'         => ['total' => ['value' => 10], 'hits' => []],
+            'aggregations' => ['by_source' => ['buckets' => [
+                ['key' => 'api:http', 'doc_count' => 7],
+                ['key' => 'api:queue', 'doc_count' => 3],
+            ]]],
+        ];
+
+        $this->assertSame(['api:http' => 7, 'api:queue' => 3], $this->store($client)->overview([])->sources);
+    }
+
+    public function test_overview_has_no_sources_without_the_aggregation(): void
+    {
+        $this->assertSame([], $this->store(new FakeLogElasticsearchClient)->overview([])->sources);
+    }
+
     public function test_prune_deletes_per_retention_value_and_returns_the_total(): void
     {
         $client                 = new FakeLogElasticsearchClient;

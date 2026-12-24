@@ -42,7 +42,7 @@ class HttpLogMappingTest extends TestCase
     public function test_mapping_contains_schema_metadata(): void
     {
         $this->assertSame(
-            ['subsystem' => 'http_logs', 'schema_version' => 5],
+            ['subsystem' => 'http_logs', 'schema_version' => 6],
             HttpLogMapping::get()['_meta']['elastic_audit'],
         );
     }
@@ -66,5 +66,22 @@ class HttpLogMappingTest extends TestCase
         $this->assertArrayHasKey('response', $props);
         $this->assertArrayHasKey('body_preview', $props['request']['properties']);
         $this->assertArrayHasKey('body_preview', $props['response']['properties']);
+    }
+
+    public function test_mapping_indexes_the_source_after_the_execution(): void
+    {
+        $properties = HttpLogMapping::get()['properties'];
+
+        $this->assertSame([
+            'properties' => [
+                'app'     => ['type' => 'keyword'],
+                'runtime' => ['type' => 'keyword'],
+                'name'    => ['type' => 'keyword'],
+            ],
+        ], $properties['source'] ?? null);
+
+        $fields = array_keys($properties);
+
+        $this->assertSame('source', $fields[array_search('execution', $fields, true) + 1]);
     }
 }
