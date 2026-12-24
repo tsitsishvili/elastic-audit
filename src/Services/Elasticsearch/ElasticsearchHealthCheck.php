@@ -351,7 +351,12 @@ final class ElasticsearchHealthCheck implements HealthCheck
         array $expected,
         string $createCommand,
     ): void {
-        $fix = " Run php artisan {$createCommand} to update the template and roll the write alias onto a new index.";
+        $expectedMeta = $expected['_meta']['elastic_audit'] ?? null;
+        $actualMeta   = $actual['_meta']['elastic_audit'] ?? null;
+
+        // On a mapping from a newer release the command would put this release's older one back.
+        $newer = ($actualMeta['schema_version'] ?? 0) > ($expectedMeta['schema_version'] ?? 0);
+        $fix   = $newer ? '' : " Run php artisan {$createCommand} to update the template and roll the write alias onto a new index.";
 
         $differences = $this->mappingDifferences($actual, $expected);
 
@@ -368,16 +373,10 @@ final class ElasticsearchHealthCheck implements HealthCheck
             return;
         }
 
-        $expectedMeta = $expected['_meta']['elastic_audit'] ?? null;
-        $actualMeta   = $actual['_meta']['elastic_audit'] ?? null;
-
         if (is_array($actualMeta)
             && is_array($expectedMeta)
             && (($actualMeta['subsystem'] ?? null) !== ($expectedMeta['subsystem'] ?? null)
                 || ($actualMeta['schema_version'] ?? null) !== ($expectedMeta['schema_version'] ?? null))) {
-            // On an index written by a newer release the command would put this release's older mapping back.
-            $newer = ($actualMeta['schema_version'] ?? 0) > ($expectedMeta['schema_version'] ?? 0);
-
             $report->error(sprintf(
                 '%s: %s schema metadata is incompatible (expected %s/%s, got %s/%s).%s',
                 $label,
@@ -386,7 +385,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 (string) ($expectedMeta['schema_version'] ?? 'unknown'),
                 (string) ($actualMeta['subsystem'] ?? 'unknown'),
                 (string) ($actualMeta['schema_version'] ?? 'unknown'),
-                $newer ? '' : $fix,
+                $fix,
             ));
 
             return;
