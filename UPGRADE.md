@@ -7,6 +7,45 @@ the packages.
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 7.0 to 7.1
+
+7.1.0 is a minor release, so an existing `^7.0` constraint picks it up with
+`composer update tsitsishvili/elastic-audit tsitsishvili/audit-core`. It requires `tsitsishvili/audit-core` ^1.4. HTTP
+and activity log entries gain `source.app`, `source.runtime` and `source.name`, and both mappings are strict, so an
+index created by 7.0 rejects the new entries.
+
+### High impact: roll the write indexes over before the new code runs
+
+This affects every application that stores HTTP logs or activity logs in Elasticsearch.
+
+1. From a release that already holds the new code, and before traffic or workers switch to it, run the command of each
+   log you use, then the health check:
+
+   ```bash
+   php artisan http-logs:create-index       # when HTTP logs are used
+   php artisan activity-logs:create-index   # when activity logs are used
+   php artisan elastic-audit:health
+   ```
+
+   The create commands install the template and roll the write alias onto an index that accepts `source`. Existing
+   indexes stay readable, and their entries show `—` for the source. Processes still on the old code can write to the
+   new index during a staged deployment. The health command fails while a write index is still on the old schema
+   version, and names the command to run.
+2. Move the queue workers to the new code with or before the web processes. A worker on the old code cannot read a log
+   job queued by the new code: the job lands in `failed_jobs`, and `php artisan queue:retry` recovers it after the
+   worker is updated.
+3. Set `ELASTIC_AUDIT_SOURCE_APP` for each deployment, such as `api` or `admin`, and rebuild the config cache
+   (`php artisan config:cache`). Without it the source name holds only the runtime, such as `queue`.
+
+### Medium impact: republish customized dashboard views
+
+The dashboards show, filter and count the source. If you published the views, publish them again and apply your changes
+again:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit-views --force
+```
+
 ## Upgrading from 6.x
 
 7.0.0 is a major release: HTTP logs and activity logs can be stored in a database or in log files as well as in

@@ -21,7 +21,7 @@ class HttpLogRecordTest extends TestCase
 
         $this->assertSame(HttpLogRecord::fromData($data), $client->bulks[0]['body'][1]);
         $this->assertSame([
-            '@timestamp', 'event_id', 'schema_version', 'request_id', 'service', 'execution', 'provider',
+            '@timestamp', 'event_id', 'schema_version', 'request_id', 'service', 'execution', 'source', 'provider',
             'event_type', 'direction', 'user_id', 'attempt', 'success', 'retention_days', 'trace', 'http', 'entity',
             'external', 'request', 'response', 'error',
         ], array_keys(HttpLogRecord::fromData($data)));

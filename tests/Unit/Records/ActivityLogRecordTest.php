@@ -22,7 +22,7 @@ class ActivityLogRecordTest extends TestCase
         $this->assertSame(ActivityLogRecord::fromData($data), $client->bulks[0]['body'][1]);
         $this->assertSame([
             '@timestamp', 'event_id', 'schema_version', 'request_id', 'service',
-            'execution', 'trace', 'actor', 'action', 'entity', 'changes', 'metadata', 'success', 'error', 'retention_days',
+            'execution', 'source', 'trace', 'actor', 'action', 'entity', 'changes', 'metadata', 'success', 'error', 'retention_days',
         ], array_keys(ActivityLogRecord::fromData($data)));
     }
 }

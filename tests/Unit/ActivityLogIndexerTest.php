@@ -135,6 +135,24 @@ class ActivityLogIndexerTest extends TestCase
         $this->indexer->index($legacyData);
     }
 
+    public function test_document_includes_the_source(): void
+    {
+        $captured = null;
+
+        $this->client
+            ->expects($this->once())
+            ->method('index')
+            ->with($this->callback(function (array $p) use (&$captured): bool {
+                $captured = $p['body'];
+
+                return true;
+            }));
+
+        $this->indexer->index($this->makeData());
+
+        $this->assertSame(['app' => 'orders', 'runtime' => 'queue', 'name' => 'orders:queue'], $captured['source']);
+    }
+
     public function test_indexes_legacy_queued_data_without_source_property(): void
     {
         $legacyData = $this->withoutProperties($this->makeData(), ['source']);
@@ -149,6 +167,10 @@ class ActivityLogIndexerTest extends TestCase
                 'type'   => null,
                 'name'   => null,
                 'action' => null,
+            ] && $p['body']['source'] === [
+                'app'     => null,
+                'runtime' => null,
+                'name'    => null,
             ]));
 
         $this->indexer->index($legacyData);
@@ -211,6 +233,9 @@ class ActivityLogIndexerTest extends TestCase
                 serviceName: 'orders-api',
                 serviceEnvironment: 'testing',
                 execution: new ExecutionOrigin('queue', 'App\\Jobs\\UpdateOrder'),
+                sourceApp: 'orders',
+                sourceRuntime: 'queue',
+                sourceName: 'orders:queue',
             ),
         );
     }

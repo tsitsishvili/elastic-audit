@@ -36,6 +36,13 @@ class HttpLogMapping
                         'action' => ['type' => 'keyword'],
                     ],
                 ],
+                'source' => [
+                    'properties' => [
+                        'app'     => ['type' => 'keyword'],
+                        'runtime' => ['type' => 'keyword'],
+                        'name'    => ['type' => 'keyword'],
+                    ],
+                ],
                 'provider'       => ['type' => 'keyword'],
                 'event_type'     => ['type' => 'keyword'],
                 'direction'      => ['type' => 'keyword'],
