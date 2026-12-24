@@ -42,11 +42,11 @@ To work against a local checkout of audit-core instead of its tag, keep a gitign
 `composer.json` with a path repository for the sibling checkout, never committed.
 
 ```json
-"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.2.x-dev"}}}]
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.4.x-dev"}}}]
 ```
 
 The `versions` option is needed because a checkout on a topic branch reads as `dev-<branch>`, which does not satisfy
-`^1.2`.
+`^1.4`.
 
 ```bash
 COMPOSER=composer.local.json composer update

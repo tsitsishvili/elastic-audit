@@ -34,7 +34,7 @@ class ActivityLogMappingTest extends TestCase
     public function test_mapping_contains_schema_metadata(): void
     {
         $this->assertSame(
-            ['subsystem' => 'activity_logs', 'schema_version' => 4],
+            ['subsystem' => 'activity_logs', 'schema_version' => 5],
             ActivityLogMapping::get()['_meta']['elastic_audit'],
         );
     }
@@ -62,5 +62,22 @@ class ActivityLogMappingTest extends TestCase
         $props = ActivityLogMapping::get()['properties'];
         $this->assertFalse($props['changes']['enabled']);
         $this->assertFalse($props['metadata']['enabled']);
+    }
+
+    public function test_mapping_indexes_the_source_after_the_execution(): void
+    {
+        $properties = ActivityLogMapping::get()['properties'];
+
+        $this->assertSame([
+            'properties' => [
+                'app'     => ['type' => 'keyword'],
+                'runtime' => ['type' => 'keyword'],
+                'name'    => ['type' => 'keyword'],
+            ],
+        ], $properties['source'] ?? null);
+
+        $fields = array_keys($properties);
+
+        $this->assertSame('source', $fields[array_search('execution', $fields, true) + 1]);
     }
 }

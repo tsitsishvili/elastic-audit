@@ -314,6 +314,156 @@ class ElasticAuditOperationsCommandTest extends TestCase
             ->assertFailed();
     }
 
+    /** @return array<string, array{string, string, int, string}> */
+    public static function writeIndexesFromBeforeTheSource(): array
+    {
+        return [
+            'HTTP logs'     => ['http_logs', 'HTTP logs', 5, 'http-logs:create-index'],
+            'activity logs' => ['activity_logs', 'Activity logs', 4, 'activity-logs:create-index'],
+        ];
+    }
+
+    #[DataProvider('writeIndexesFromBeforeTheSource')]
+    public function test_health_names_the_create_index_command_when_the_write_index_predates_the_source(
+        string $subsystem,
+        string $label,
+        int $previousVersion,
+        string $command,
+    ): void {
+        $this->useWriteIndexSchema($subsystem, $previousVersion, withSource: false);
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertMatchesRegularExpression(
+            "/{$label}: write index \\S+ mapping is incompatible: mappings\.properties\.source missing\. Run php artisan {$command} /",
+            $output,
+        );
+    }
+
+    #[DataProvider('writeIndexesFromBeforeTheSource')]
+    public function test_health_names_the_create_index_command_when_only_the_schema_version_is_behind(
+        string $subsystem,
+        string $label,
+        int $previousVersion,
+        string $command,
+    ): void {
+        $this->useWriteIndexSchema($subsystem, $previousVersion, withSource: true);
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertMatchesRegularExpression(
+            "/{$label}: write index \\S+ schema metadata is incompatible .+ Run php artisan {$command} /",
+            $output,
+        );
+    }
+
+    public function test_health_does_not_suggest_create_index_when_the_write_index_is_ahead_of_the_package(): void
+    {
+        // Creating an index from here would put the older mapping back under the newer processes.
+        $this->useWriteIndexSchema('http_logs', 99, withSource: true);
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertStringContainsString('schema metadata is incompatible', $output);
+        $this->assertStringNotContainsString('create-index', $output);
+    }
+
+    public function test_health_does_not_suggest_create_index_when_a_newer_write_index_also_differs_in_structure(): void
+    {
+        $this->useWriteIndexSchema('http_logs', 99, withSource: false);
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertStringContainsString('mapping is incompatible: mappings.properties.source missing.', $output);
+        $this->assertStringNotContainsString('create-index', $output);
+    }
+
+    #[DataProvider('writeIndexesFromBeforeTheSource')]
+    public function test_health_names_the_create_index_command_when_the_index_template_predates_the_source(
+        string $subsystem,
+        string $label,
+        int $previousVersion,
+        string $command,
+    ): void {
+        config([
+            'http_logs.enabled'     => $subsystem === 'http_logs',
+            'activity_logs.enabled' => $subsystem === 'activity_logs',
+        ]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new class($previousVersion) extends FakeLogElasticsearchClient
+        {
+            public function __construct(private readonly int $version) {}
+
+            public function getIndexTemplate(string $name): array
+            {
+                $template = parent::getIndexTemplate($name);
+                $mappings = &$template['index_templates'][0]['index_template']['template']['mappings'];
+
+                $mappings['_meta']['elastic_audit']['schema_version'] = $this->version;
+                unset($mappings['properties']['source']);
+
+                return $template;
+            }
+        });
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertMatchesRegularExpression(
+            "/{$label}: index template \\S+ mapping is incompatible: mappings\.properties\.source missing\. Run php artisan {$command} /",
+            $output,
+        );
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function performanceCreateIndexCommands(): array
+    {
+        return [
+            'metrics'  => ['Metrics', 'elastic-audit:metrics:create-index'],
+            'profiles' => ['Profiles', 'elastic-audit:profiles:create-index'],
+        ];
+    }
+
+    #[DataProvider('performanceCreateIndexCommands')]
+    public function test_health_names_the_create_index_command_of_a_stale_performance_write_index(string $label, string $command): void
+    {
+        config([
+            'http_logs.enabled'                      => false,
+            'activity_logs.enabled'                  => false,
+            'elastic_audit_metrics.enabled'          => true,
+            'elastic_audit_metrics.profiles.enabled' => true,
+        ]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new class extends FakeLogElasticsearchClient
+        {
+            public function getMapping(string $index): array
+            {
+                $mapping = parent::getMapping($index);
+                unset($mapping[$index]['mappings']['properties']['service']);
+
+                return $mapping;
+            }
+        });
+
+        $exitCode = Artisan::call('elastic-audit:health');
+        $output   = Artisan::output();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertMatchesRegularExpression(
+            "/{$label}: write index \\S+ mapping is incompatible: mappings\.properties\.service missing\. Run php artisan {$command} /",
+            $output,
+        );
+    }
+
     public function test_health_remains_compatible_with_custom_clients_that_do_not_support_schema_inspection(): void
     {
         config(['http_logs.enabled' => false, 'activity_logs.enabled' => true]);
@@ -816,5 +966,34 @@ class ElasticAuditOperationsCommandTest extends TestCase
                 $this->aliasActions[] = $actions;
             }
         };
+    }
+
+    /**
+     * Enables only $subsystem, on a write index of the given schema version. Its template is current.
+     */
+    private function useWriteIndexSchema(string $subsystem, int $version, bool $withSource): void
+    {
+        config([
+            'http_logs.enabled'     => $subsystem === 'http_logs',
+            'activity_logs.enabled' => $subsystem === 'activity_logs',
+        ]);
+
+        $this->app->instance(LogElasticsearchClientInterface::class, new class($version, $withSource) extends FakeLogElasticsearchClient
+        {
+            public function __construct(private readonly int $version, private readonly bool $withSource) {}
+
+            public function getMapping(string $index): array
+            {
+                $mapping = parent::getMapping($index);
+
+                $mapping[$index]['mappings']['_meta']['elastic_audit']['schema_version'] = $this->version;
+
+                if (! $this->withSource) {
+                    unset($mapping[$index]['mappings']['properties']['source']);
+                }
+
+                return $mapping;
+            }
+        });
     }
 }

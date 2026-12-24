@@ -166,6 +166,7 @@ class HttpLogDashboardQuery
                         'aggs'  => ['latency_avg' => ['avg' => ['field' => 'http.latency_ms']]],
                     ],
                     'by_direction' => ['terms' => ['field' => 'direction', 'size' => 5]],
+                    'by_source'    => ['terms' => ['field' => 'source.name', 'size' => 20]],
                     'success'      => ['terms' => ['field' => 'success', 'size' => 2]],
                     'timeouts'     => ['filter' => ['term' => ['http.timed_out' => true]]],
                     'latency'      => ['stats' => ['field' => 'http.latency_ms']],
@@ -189,13 +190,16 @@ class HttpLogDashboardQuery
     }
 
     /**
-     * Distinct provider, event, service, and execution values for filter dropdowns.
+     * Distinct provider, event, service, execution, and source values for filter dropdowns.
      *
      * @return array{
      *     providers: list<string>,
      *     event_types: list<string>,
      *     services: list<string>,
-     *     executions: list<string>
+     *     executions: list<string>,
+     *     source_names: list<string>,
+     *     source_apps: list<string>,
+     *     source_runtimes: list<string>
      * }
      */
     public function filterOptions(): array
@@ -205,10 +209,13 @@ class HttpLogDashboardQuery
             'body'  => [
                 'size' => 0,
                 'aggs' => [
-                    'providers'   => ['terms' => ['field' => 'provider', 'size' => 50]],
-                    'event_types' => ['terms' => ['field' => 'event_type', 'size' => 100]],
-                    'services'    => ['terms' => ['field' => 'service.name', 'size' => 100]],
-                    'executions'  => ['terms' => ['field' => 'execution.type', 'size' => 10]],
+                    'providers'       => ['terms' => ['field' => 'provider', 'size' => 50]],
+                    'event_types'     => ['terms' => ['field' => 'event_type', 'size' => 100]],
+                    'services'        => ['terms' => ['field' => 'service.name', 'size' => 100]],
+                    'executions'      => ['terms' => ['field' => 'execution.type', 'size' => 10]],
+                    'source_names'    => ['terms' => ['field' => 'source.name', 'size' => 200]],
+                    'source_apps'     => ['terms' => ['field' => 'source.app', 'size' => 50]],
+                    'source_runtimes' => ['terms' => ['field' => 'source.runtime', 'size' => 10]],
                 ],
             ],
         ]);
@@ -216,10 +223,13 @@ class HttpLogDashboardQuery
         $aggs = $result['aggregations'] ?? [];
 
         return [
-            'providers'   => array_column($aggs['providers']['buckets'] ?? [], 'key'),
-            'event_types' => array_column($aggs['event_types']['buckets'] ?? [], 'key'),
-            'services'    => array_column($aggs['services']['buckets'] ?? [], 'key'),
-            'executions'  => array_column($aggs['executions']['buckets'] ?? [], 'key'),
+            'providers'       => array_column($aggs['providers']['buckets'] ?? [], 'key'),
+            'event_types'     => array_column($aggs['event_types']['buckets'] ?? [], 'key'),
+            'services'        => array_column($aggs['services']['buckets'] ?? [], 'key'),
+            'executions'      => array_column($aggs['executions']['buckets'] ?? [], 'key'),
+            'source_names'    => array_column($aggs['source_names']['buckets'] ?? [], 'key'),
+            'source_apps'     => array_column($aggs['source_apps']['buckets'] ?? [], 'key'),
+            'source_runtimes' => array_column($aggs['source_runtimes']['buckets'] ?? [], 'key'),
         ];
     }
 
@@ -245,6 +255,9 @@ class HttpLogDashboardQuery
             'service'        => 'service.name',
             'execution_type' => 'execution.type',
             'execution_name' => 'execution.name',
+            'source'         => 'source.name',
+            'source_app'     => 'source.app',
+            'source_runtime' => 'source.runtime',
         ];
 
         foreach ($termFields as $key => $field) {

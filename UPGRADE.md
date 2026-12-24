@@ -7,6 +7,70 @@ the packages.
 
 Changes are tagged by **likelihood of impact** so you can quickly find what affects you.
 
+## Upgrading from 7.0 to 7.1
+
+7.1.0 is a minor release, so an existing `^7.0` constraint picks it up. It requires `tsitsishvili/audit-core` ^1.4, which
+conflicts with `tsitsishvili/audit-database` below 1.3 and `tsitsishvili/audit-file` below 1.2, so update every Elastic
+Audit package you have installed in one command. Leave out the drivers you do not use:
+
+```bash
+composer update tsitsishvili/audit-core tsitsishvili/elastic-audit tsitsishvili/audit-database tsitsishvili/audit-file
+```
+
+HTTP and activity log entries gain `source.app`, `source.runtime` and `source.name`, and both mappings are strict, so an
+index created by 7.0 rejects the new entries.
+
+### High impact: roll the write indexes over before the new code runs
+
+This affects every application that stores HTTP logs or activity logs in Elasticsearch.
+
+1. From a release that already holds the new code, and before traffic or workers switch to it, run the command of each
+   log you use, then the health check:
+
+   ```bash
+   php artisan http-logs:create-index       # when HTTP logs are used
+   php artisan activity-logs:create-index   # when activity logs are used
+   php artisan elastic-audit:health
+   ```
+
+   The create commands install the template and roll the write alias onto an index that accepts `source`. Existing
+   indexes stay readable, and their entries show `—` for the source. Processes still on the old code can write to the
+   new index during a staged deployment. The health command fails while a write index is still on the old schema
+   version, and names the command to run.
+2. Move the queue workers to the new code with or before the web processes. A worker on the old code cannot read any
+   Elastic Audit job queued by the new code, whether it holds an HTTP log, an activity, metrics or a profile: the job
+   lands in `failed_jobs`, and `php artisan queue:retry` recovers it after the worker is updated. This covers the
+   workers of every queue these settings name: `HTTP_LOGS_QUEUE` (`http_logs.queue`), `ACTIVITY_LOGS_QUEUE`
+   (`activity_logs.queue`), `ELASTIC_AUDIT_METRICS_QUEUE` (`elastic_audit_metrics.queue`) and
+   `ELASTIC_AUDIT_PROFILES_QUEUE` (`elastic_audit_metrics.profiles.queue`).
+3. Set `ELASTIC_AUDIT_SOURCE_APP` for each deployment, such as `api` or `admin`, and rebuild the config cache
+   (`php artisan config:cache`). Without it the source name holds only the runtime, such as `queue`.
+
+After a rollback of the code, jobs the new code already queued stay unreadable to the old workers. Retry them with
+`php artisan queue:retry` once the new code is back.
+
+### High impact: applications that share aliases or a queue
+
+This affects you when several applications write to the same aliases, or run their jobs through the same queue.
+
+- **Shared aliases.** Roll over once, from an application that already holds the new code. After that, an application
+  still on 7.0 must not run `http-logs:create-index` or `activity-logs:create-index`: it would install the old template
+  and roll the write alias onto an index with the old mapping, which rejects the entries of the upgraded applications.
+  Its own `elastic-audit:health` reports the schema as incompatible after the rollover. That is expected until the
+  application is upgraded, and it can keep writing meanwhile.
+- **Shared queue.** Move every application's workers on that queue to the new code before the web processes or
+  dispatchers of any application move to it. A 7.0 worker of one application cannot read a job queued by the new code
+  of another.
+
+### Medium impact: republish customized dashboard views
+
+The dashboards show, filter and count the source. If you published the views, publish them again and apply your changes
+again:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit-views --force
+```
+
 ## Upgrading from 6.x
 
 7.0.0 is a major release: HTTP logs and activity logs can be stored in a database or in log files as well as in

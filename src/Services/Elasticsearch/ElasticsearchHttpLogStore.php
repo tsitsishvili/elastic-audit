@@ -78,6 +78,12 @@ final class ElasticsearchHttpLogStore implements HttpLogStore
             ];
         }
 
+        $sources = [];
+
+        foreach ($aggs['by_source']['buckets'] ?? [] as $bucket) {
+            $sources[(string) $bucket['key']] = (int) ($bucket['doc_count'] ?? 0);
+        }
+
         $timezone = (string) ($filters['timezone'] ?? 'UTC');
         $buckets  = [];
 
@@ -101,6 +107,7 @@ final class ElasticsearchHttpLogStore implements HttpLogStore
             latencyP95Ms: $this->float($aggs['latency_pct']['values']['95.0'] ?? null),
             providers: $providers,
             buckets: $buckets,
+            sources: $sources,
         );
     }
 

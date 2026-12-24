@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- HTTP and activity log entries store which application and runtime wrote them: `source.app`, `source.runtime`
+  (`http`, `queue`, `schedule` or `cli`) and `source.name`, such as `api:queue`, all mapped as `keyword`. Set the
+  application with `ELASTIC_AUDIT_SOURCE_APP`.
+- Both stores filter by `source`, `source_app` and `source_runtime`, list the stored values for the filter dropdowns,
+  and count the top 20 sources in their overviews.
+- `elastic-audit:health` names the create-index command to run when a write index or index template is behind the
+  package's mapping.
+
+### Changed
+
+- The HTTP log schema version is 6 and the activity log schema version is 5. The mappings are strict, so roll the write
+  indexes over with `http-logs:create-index` and `activity-logs:create-index` before the new code handles traffic or
+  jobs. See the [Upgrade Guide](UPGRADE.md#upgrading-from-70-to-71).
+- 7.1 requires `tsitsishvili/audit-core` ^1.4.
+
 ## [7.0.1] - 2026-12-24
 
 No change to the package's PHP code or config.

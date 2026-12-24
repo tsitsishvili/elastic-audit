@@ -204,6 +204,67 @@ class HttpLogDashboardQueryTest extends TestCase
         $this->assertSame(['http'], $options['executions']);
     }
 
+    public function test_search_applies_source_filters(): void
+    {
+        $client = new FakeLogElasticsearchClient;
+
+        $this->dashboardQuery($client)->search([
+            'source'         => 'api:queue',
+            'source_app'     => 'api',
+            'source_runtime' => 'queue',
+        ]);
+
+        $this->assertSame([
+            ['term' => ['source.name' => 'api:queue']],
+            ['term' => ['source.app' => 'api']],
+            ['term' => ['source.runtime' => 'queue']],
+        ], $client->lastSearch()['body']['query']['bool']['filter']);
+    }
+
+    public function test_search_ignores_empty_source_filters(): void
+    {
+        $client = new FakeLogElasticsearchClient;
+
+        $this->dashboardQuery($client)->search(['source' => '', 'source_app' => null, 'source_runtime' => '']);
+
+        $this->assertSame([], $client->lastSearch()['body']['query']['bool']['filter']);
+    }
+
+    public function test_filter_options_lists_the_sources(): void
+    {
+        $client = new FakeLogElasticsearchClient;
+
+        $client->searchResponse = [
+            'aggregations' => [
+                'source_names'    => ['buckets' => [['key' => 'api:http'], ['key' => 'api:queue']]],
+                'source_apps'     => ['buckets' => [['key' => 'api']]],
+                'source_runtimes' => ['buckets' => [['key' => 'http'], ['key' => 'queue']]],
+            ],
+        ];
+
+        $options = $this->dashboardQuery($client)->filterOptions();
+        $aggs    = $client->lastSearch()['body']['aggs'];
+
+        $this->assertSame(['terms' => ['field' => 'source.name', 'size' => 200]], $aggs['source_names']);
+        $this->assertSame(['terms' => ['field' => 'source.app', 'size' => 50]], $aggs['source_apps']);
+        $this->assertSame(['terms' => ['field' => 'source.runtime', 'size' => 10]], $aggs['source_runtimes']);
+        $this->assertSame(['api:http', 'api:queue'], $options['source_names']);
+        $this->assertSame(['api'], $options['source_apps']);
+        $this->assertSame(['http', 'queue'], $options['source_runtimes']);
+    }
+
+    public function test_metrics_requests_the_top_sources(): void
+    {
+        $client = new FakeLogElasticsearchClient;
+
+        $this->dashboardQuery($client)->metrics([]);
+
+        $this->assertSame(
+            ['terms' => ['field' => 'source.name', 'size' => 20]],
+            $client->lastSearch()['body']['aggs']['by_source'],
+        );
+    }
+
     private function dashboardQuery(FakeLogElasticsearchClient $client): HttpLogDashboardQuery
     {
         return new HttpLogDashboardQuery($client, 'test_alias');

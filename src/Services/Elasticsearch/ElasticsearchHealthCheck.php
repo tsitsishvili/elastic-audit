@@ -64,6 +64,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 queue: null,
                 expectedMapping: HttpLogMapping::get(),
                 rolloverCommand: 'http-logs:rollover',
+                createCommand: 'http-logs:create-index',
             );
         }
 
@@ -79,6 +80,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 queue: null,
                 expectedMapping: ActivityLogMapping::get(),
                 rolloverCommand: 'activity-logs:rollover',
+                createCommand: 'activity-logs:create-index',
             );
         }
 
@@ -94,6 +96,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 (string) config('elastic_audit_metrics.queue', 'default'),
                 MetricMapping::get(),
                 'elastic-audit:metrics:rollover',
+                'elastic-audit:metrics:create-index',
             );
 
             $profilesEnabled = $metricsEnabled && (bool) config('elastic_audit_metrics.profiles.enabled', true);
@@ -108,6 +111,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 (string) config('elastic_audit_metrics.profiles.queue', 'default'),
                 ProfileMapping::get(),
                 'elastic-audit:profiles:rollover',
+                'elastic-audit:profiles:create-index',
                 hasBatchJob: false,
             );
         }
@@ -154,6 +158,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
         ?string $queue,
         array $expectedMapping,
         string $rolloverCommand,
+        string $createCommand,
         bool $hasBatchJob = true,
     ): void {
         if (! $enabled && ! $all) {
@@ -221,6 +226,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                         $label,
                         $writeIndex,
                         $expectedMapping,
+                        $createCommand,
                     );
                 } else {
                     $report->info("{$label}: schema inspection unavailable for the custom Elasticsearch client.");
@@ -237,6 +243,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 $label,
                 $readAlias,
                 $expectedMapping,
+                $createCommand,
             );
         }
     }
@@ -250,6 +257,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
         string $label,
         string $writeIndex,
         array $expectedMapping,
+        string $createCommand,
     ): void {
         try {
             $response = $client->getMapping($writeIndex);
@@ -273,6 +281,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
             "write index {$writeIndex}",
             $mapping,
             $expectedMapping,
+            $createCommand,
         );
     }
 
@@ -285,6 +294,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
         string $label,
         string $readAlias,
         array $expectedMapping,
+        string $createCommand,
     ): void {
         $templateName = ElasticsearchIndexTemplate::name($readAlias);
 
@@ -321,6 +331,7 @@ final class ElasticsearchHealthCheck implements HealthCheck
             "index template {$templateName}",
             $mapping,
             $expectedMapping,
+            $createCommand,
         );
     }
 
@@ -338,7 +349,15 @@ final class ElasticsearchHealthCheck implements HealthCheck
         string $source,
         array $actual,
         array $expected,
+        string $createCommand,
     ): void {
+        $expectedMeta = $expected['_meta']['elastic_audit'] ?? null;
+        $actualMeta   = $actual['_meta']['elastic_audit'] ?? null;
+
+        // On a mapping from a newer release the command would put this release's older one back.
+        $newer = ($actualMeta['schema_version'] ?? 0) > ($expectedMeta['schema_version'] ?? 0);
+        $fix   = $newer ? '' : " Run php artisan {$createCommand} to update the template and roll the write alias onto a new index.";
+
         $differences = $this->mappingDifferences($actual, $expected);
 
         if ($differences !== []) {
@@ -348,27 +367,25 @@ final class ElasticsearchHealthCheck implements HealthCheck
                 : '';
 
             $report->error(
-                "{$label}: {$source} mapping is incompatible: ".implode('; ', $visible).$suffix.'.',
+                "{$label}: {$source} mapping is incompatible: ".implode('; ', $visible).$suffix.'.'.$fix,
             );
 
             return;
         }
-
-        $expectedMeta = $expected['_meta']['elastic_audit'] ?? null;
-        $actualMeta   = $actual['_meta']['elastic_audit'] ?? null;
 
         if (is_array($actualMeta)
             && is_array($expectedMeta)
             && (($actualMeta['subsystem'] ?? null) !== ($expectedMeta['subsystem'] ?? null)
                 || ($actualMeta['schema_version'] ?? null) !== ($expectedMeta['schema_version'] ?? null))) {
             $report->error(sprintf(
-                '%s: %s schema metadata is incompatible (expected %s/%s, got %s/%s).',
+                '%s: %s schema metadata is incompatible (expected %s/%s, got %s/%s).%s',
                 $label,
                 $source,
                 (string) ($expectedMeta['subsystem'] ?? 'unknown'),
                 (string) ($expectedMeta['schema_version'] ?? 'unknown'),
                 (string) ($actualMeta['subsystem'] ?? 'unknown'),
                 (string) ($actualMeta['schema_version'] ?? 'unknown'),
+                $fix,
             ));
 
             return;
