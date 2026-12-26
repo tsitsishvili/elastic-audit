@@ -3,6 +3,9 @@
 [![Tests](https://github.com/tsitsishvili/elastic-audit/actions/workflows/tests.yml/badge.svg)](https://github.com/tsitsishvili/elastic-audit/actions/workflows/tests.yml)
 [![Latest version](https://img.shields.io/packagist/v/tsitsishvili/elastic-audit)](https://packagist.org/packages/tsitsishvili/elastic-audit)
 [![License](https://img.shields.io/packagist/l/tsitsishvili/elastic-audit)](LICENSE)
+[![PHP](https://img.shields.io/packagist/dependency-v/tsitsishvili/elastic-audit/php?logo=php&logoColor=white&color=777BB4)](https://packagist.org/packages/tsitsishvili/elastic-audit)
+[![Laravel](https://img.shields.io/packagist/dependency-v/tsitsishvili/elastic-audit/laravel/framework?label=laravel&logo=laravel&logoColor=white&color=FF2D20)](https://packagist.org/packages/tsitsishvili/elastic-audit)
+[![Elasticsearch](https://img.shields.io/badge/elasticsearch-8%20%7C%209-005571?logo=elasticsearch&logoColor=white)](#install)
 
 **The Elasticsearch storage driver for Elastic Audit: audit logs for the third-party API calls your Laravel app makes,
 with the secrets removed before anything is stored.**
