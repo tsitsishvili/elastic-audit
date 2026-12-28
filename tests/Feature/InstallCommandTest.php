@@ -92,7 +92,7 @@ class InstallCommandTest extends TestCase
 
         $this->assertFileExists(config_path('log_elasticsearch.php'));
         $this->assertFileExists(config_path('http_logs.php'));
-        $this->assertFileExists(app_path('Enums/ElasticAudit/Provider.php'));
+        $this->assertDirectoryDoesNotExist(app_path('Enums/ElasticAudit'));
         $this->assertDirectoryExists(public_path('vendor/elastic-audit'));
         $this->assertFileDoesNotExist(config_path('activity_logs.php'));
         $this->assertFileDoesNotExist(config_path('elastic_audit_metrics.php'));
@@ -107,7 +107,7 @@ class InstallCommandTest extends TestCase
         $this->assertArrayNotHasKey('ACTIVITY_LOGS_DRIVER', $env);
     }
 
-    public function test_fresh_http_config_points_at_the_published_enums(): void
+    public function test_fresh_http_config_registers_no_enums(): void
     {
         $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true])
             ->expectsChoice(self::STORAGE, [], self::STORAGE_CHOICES)
@@ -115,9 +115,9 @@ class InstallCommandTest extends TestCase
 
         $config = require config_path('http_logs.php');
 
-        $this->assertSame('App\Enums\ElasticAudit\Provider', $config['enums']['provider']);
-        $this->assertSame('App\Enums\ElasticAudit\EventType', $config['enums']['event_type']);
-        $this->assertSame('App\Enums\ElasticAudit\EntityType', $config['enums']['entity_type']);
+        $this->assertNull($config['enums']['provider']);
+        $this->assertNull($config['enums']['event_type']);
+        $this->assertNull($config['enums']['entity_type']);
         $this->assertSame('none', $config['enums']['entity_type_default']);
     }
 
@@ -354,7 +354,8 @@ class InstallCommandTest extends TestCase
     public function test_health_failure_keeps_exit_zero(): void
     {
         $this->fakeCluster();
-        config(['http_logs.enums.provider' => null]);
+        // A registered enum that cannot be used fails the health check; an unregistered one does not.
+        config(['http_logs.enums.provider' => 'App\\Enums\\ElasticAudit\\MissingProvider']);
         $error = 'HTTP logs: enums.provider must be a string-backed enum';
 
         $exitCode = $this->withoutMockingConsoleOutput()

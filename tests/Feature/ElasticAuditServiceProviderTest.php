@@ -67,27 +67,35 @@ class ElasticAuditServiceProviderTest extends TestCase
         $this->assertSame('custom_policy', config('log_elasticsearch.lifecycle.policy_name'));
     }
 
-    public function test_main_publish_tag_exposes_enum_stubs_outside_the_package_namespace(): void
+    public function test_main_publish_tag_exposes_the_cores_metrics_config(): void
     {
-        // The metrics config and the enum stubs are both the core's.
         $paths = ServiceProvider::pathsToPublish(null, 'elastic-audit');
 
-        $stubSource    = realpath(__DIR__.'/../../vendor/tsitsishvili/audit-core/stubs/Enums/ElasticAudit');
         $metricsSource = realpath(__DIR__.'/../../vendor/tsitsishvili/audit-core/config/elastic_audit_metrics.php');
         $sources       = array_map('realpath', array_keys($paths));
 
-        $this->assertNotFalse($stubSource);
         $this->assertNotFalse($metricsSource);
-        $this->assertContains($stubSource, $sources);
         $this->assertContains($metricsSource, $sources);
-        $this->assertSame(
-            app_path('Enums/ElasticAudit'),
-            array_values($paths)[array_search($stubSource, $sources, true)],
-        );
         $this->assertSame(
             config_path('elastic_audit_metrics.php'),
             array_values($paths)[array_search($metricsSource, $sources, true)],
         );
+    }
+
+    /**
+     * HTTP logs take plain strings, so neither package ships enums for the application to fill in.
+     */
+    public function test_no_publish_tag_writes_into_the_applications_code(): void
+    {
+        $targets = array_values(ServiceProvider::pathsToPublish(null, 'elastic-audit'));
+
+        $this->assertContains(config_path('http_logs.php'), $targets);
+
+        foreach ([ElasticAuditServiceProvider::class, ElasticsearchServiceProvider::class] as $provider) {
+            foreach (ServiceProvider::pathsToPublish($provider) as $target) {
+                $this->assertStringStartsNotWith(app_path(), $target);
+            }
+        }
     }
 
     public function test_feature_publish_tags_publish_only_their_files(): void
@@ -95,7 +103,7 @@ class ElasticAuditServiceProviderTest extends TestCase
         $expected = [
             'elastic-audit-elasticsearch' => [ElasticsearchServiceProvider::class, [config_path('log_elasticsearch.php')]],
             'elastic-audit-activity'      => [ElasticAuditServiceProvider::class, [config_path('activity_logs.php')]],
-            'elastic-audit-http'          => [ElasticAuditServiceProvider::class, [config_path('http_logs.php'), app_path('Enums/ElasticAudit')]],
+            'elastic-audit-http'          => [ElasticAuditServiceProvider::class, [config_path('http_logs.php')]],
             'elastic-audit-metrics'       => [ElasticAuditServiceProvider::class, [config_path('elastic_audit_metrics.php')]],
             'elastic-audit-mcp'           => [ElasticAuditServiceProvider::class, [config_path('elastic_audit_mcp.php')]],
         ];

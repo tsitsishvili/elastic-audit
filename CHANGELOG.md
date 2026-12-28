@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `tsitsishvili/audit-core` `^1.5`, where HTTP logs need no enums: providers, event types and entity types
+  are plain strings or cases of any backed enum, the enum stubs are gone from `elastic-audit:install` and from the
+  `elastic-audit` and `elastic-audit-http` publish tags, and `elastic-audit:health` no longer counts an unregistered
+  enum as an error. Nothing changes in the Elasticsearch
+  driver itself: the index mappings and the stored documents are the same. See the
+  [audit-core changelog](https://github.com/tsitsishvili/audit-core/blob/main/CHANGELOG.md).
+
 ## [7.1.0] - 2026-12-24
 
 ### Added
