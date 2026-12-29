@@ -9,8 +9,8 @@ with the secrets removed before anything is stored.**
 
 `tsitsishvili/elastic-audit` is built on [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core#readme),
 which holds capture, redaction, the queued jobs, the dashboards and the MCP server. This package stores HTTP logs and
-activity logs in Elasticsearch 8 or 9, manages their indexes and lifecycle policy, and provides the Elasticsearch
-metrics and profile store behind audit-core's application performance monitoring (APM), whichever driver the logs use.
+activity logs in Elasticsearch 8 or 9, manages their indexes and lifecycle policy, and can store the data of
+audit-core's application performance monitoring (APM) there too, as metrics and profiles.
 
 ![A payment request as the application sent it, and the same request as Elastic Audit stored it](art/redaction.png)
 
@@ -37,7 +37,7 @@ Elastic Audit is one core and three storage drivers, each in its own repository:
 | Package | Role |
 |---|---|
 | [`tsitsishvili/audit-core`](https://github.com/tsitsishvili/audit-core#readme) | The core: capture, redaction, queued writes, dashboards, the MCP server, the installer and the health command |
-| [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | The Elasticsearch driver, and the metrics and profile store behind performance monitoring. This repository |
+| [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | The Elasticsearch driver, with a metrics and profile store for performance monitoring. This repository |
 | [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) | The database driver: MySQL, MariaDB, PostgreSQL or SQLite |
 | [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) | The file driver: daily JSON Lines files on one server |
 
@@ -71,8 +71,9 @@ php artisan vendor:publish --tag=elastic-audit-elasticsearch   # config/log_elas
 php artisan vendor:publish --tag=elastic-audit-metrics         # config/elastic_audit_metrics.php (the file ships with audit-core)
 ```
 
-Both are also included in `--tag=elastic-audit`. Each subsystem reads its own driver setting, and both default to
-`elasticsearch`:
+Both are also included in `--tag=elastic-audit`. Each subsystem reads its own driver setting. The HTTP and activity log
+drivers default to `elasticsearch`; see [Performance monitoring storage](#performance-monitoring-storage) for the metrics
+driver:
 
 | Env variable | Config key | Default |
 |---|---|---|
@@ -86,7 +87,7 @@ Both are also included in `--tag=elastic-audit`. Each subsystem reads its own dr
 | `LOG_ELASTICSEARCH_INDEX_PREFIX` | `log_elasticsearch.index_prefix` | derived from `APP_NAME` |
 | `LOG_ELASTICSEARCH_REPLICAS` | `log_elasticsearch.replicas` | `1` |
 | `LOG_ELASTICSEARCH_LIFECYCLE_ENABLED` | `log_elasticsearch.lifecycle.enabled` | `true` |
-| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | `elasticsearch` |
+| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | unset: core picks it from the logs' storage |
 | `ELASTIC_AUDIT_METRICS_ENABLED` | `elastic_audit_metrics.enabled` | `false` |
 | `ELASTIC_AUDIT_METRICS_RETENTION_DAYS` | `elastic_audit_metrics.retention_days` | `30` |
 | `ELASTIC_AUDIT_PROFILES_ENABLED` | `elastic_audit_metrics.profiles.enabled` | `true` |
@@ -121,10 +122,16 @@ credentials are not sent over plain HTTP. Add `--json` for deployment automation
 ## Performance monitoring storage
 
 Application performance monitoring (capture, configuration, the Performance dashboard, trace search and profiles) is a
-core feature and needs a metrics store; this package is that store, in Elasticsearch. It is optional and off by default;
-see audit-core's [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) for what is
-captured and how to configure it. The driver is `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not
-`ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler extension.
+core feature and needs a metrics store. All three drivers have one; this package stores the data in Elasticsearch. It is
+optional and off by default; see audit-core's
+[Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) for what is captured and how to
+configure it.
+
+The setting is `ELASTIC_AUDIT_METRICS_DRIVER`, not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler
+extension. Set it to `elasticsearch` to store performance data with this package, whatever stores the logs. Unset, from
+audit-core 1.5, performance data goes to the storage the logs use, in the order the Metrics Guide gives under
+[The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default); with audit-core 1.4 it is
+`elasticsearch`.
 
 - `<index_prefix>_metrics` holds transactions and spans; `<index_prefix>_profiles` holds sampled PHP call stacks linked
   to their transaction. Both use the connection in `config/log_elasticsearch.php`, with the aliases from
@@ -138,6 +145,14 @@ captured and how to configure it. The driver is `ELASTIC_AUDIT_METRICS_DRIVER` (
   `profiles.retention_days` control what the prune commands delete.
 - `elastic-audit:health` checks the metrics and profiles aliases, write indexes and mappings when the metrics driver is
   `elasticsearch`.
+
+What differs from the other drivers (see
+[Differences between storages](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#differences-between-storages)):
+
+- Percentiles are Elasticsearch's estimates, not exact values. That includes the percentile per chart bucket (p95 in the
+  overview chart, p75 in a function's trend).
+- The transaction list stops paging at 10,000 rows, which is Elasticsearch's result window. The other drivers stop there
+  too.
 
 ## Features documented in audit-core
 
@@ -156,7 +171,7 @@ captured and how to configure it. The driver is `ELASTIC_AUDIT_METRICS_DRIVER` (
   `ActivityLoggable` trait and the activity dashboard.
 - [MCP Server Guide](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md): the optional read-only MCP server.
 - [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md): application performance monitoring,
-  which this package stores; see [Performance monitoring storage](#performance-monitoring-storage).
+  which this package can store; see [Performance monitoring storage](#performance-monitoring-storage).
 
 ## Not running Elasticsearch?
 
@@ -170,9 +185,9 @@ Two other storage drivers need no Elasticsearch client:
   [File Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#file-storage).
 
 The driver is chosen per subsystem (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`), so one application can use more than
-one. Metrics, profiles and the Performance pages need a metrics store, and today this package is the only one,
-whichever driver the logs use. Records are never moved between stores: switching a subsystem to another driver starts
-it on an empty store.
+one. Performance data can be stored by any of the three drivers: audit-database 1.4.0 or later and audit-file 1.3.0 or
+later store it too. Records are never moved between stores: switching a subsystem to another driver starts it on an empty
+store.
 
 ## Project Documents
 

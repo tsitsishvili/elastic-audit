@@ -216,9 +216,9 @@ records stay in Elasticsearch: nothing is copied between stores, and the dashboa
 subsystem's current driver. See [Database Storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage) for how the driver differs from
 Elasticsearch.
 
-**Metrics stay on Elasticsearch.** Performance monitoring (metrics, profiles and the spans on the trace page) needs a
-metrics store, and this package is the only one, so it needs the Elasticsearch driver and its connection whichever
-driver the logs use.
+**Performance data.** Performance monitoring (metrics, profiles and the spans on the trace page) needs a metrics store.
+At 7.0 only this package had one. With audit-core 1.5, audit-database 1.4.0 and audit-file 1.3.0 have one too; see
+[Where performance data is stored](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#where-performance-data-is-stored).
 
 An application that stores both subsystems in a database and does not use performance monitoring can replace
 `tsitsishvili/elastic-audit` with `tsitsishvili/audit-database:^1.1`, which leaves out the Elasticsearch client (the

@@ -9,9 +9,10 @@ safety rules.
 ## What this repository is
 
 `tsitsishvili/elastic-audit` is the Elasticsearch storage driver for `tsitsishvili/audit-core`. It stores HTTP logs and
-activity logs in Elasticsearch, manages their indexes and lifecycle policy, and holds application performance
-monitoring storage: the Elasticsearch metrics and profile stores, their mappings, and the index, rollover and lifecycle
-commands. APM itself (capture, the Performance dashboard, `config/elastic_audit_metrics.php`) lives in audit-core.
+activity logs in Elasticsearch, manages their indexes and lifecycle policy, and holds the Elasticsearch storage for
+application performance monitoring: the metrics and profile stores, their mappings, and the index, rollover and lifecycle
+commands. The database and file drivers can store performance data too. APM itself (capture, the Performance dashboard,
+`config/elastic_audit_metrics.php`) lives in audit-core.
 
 | Repository                    | Role                                                                                                   |
 |-------------------------------|--------------------------------------------------------------------------------------------------------|
