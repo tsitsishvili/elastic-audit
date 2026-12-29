@@ -128,12 +128,15 @@ optional and off by default; see audit-core's
 configure it.
 
 The setting is `ELASTIC_AUDIT_METRICS_DRIVER`, not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler
-extension. Set it to `elasticsearch` to store performance data with this package, whatever stores the logs. Unset, from
-audit-core 1.5, performance data goes to the storage the logs use, in the order the Metrics Guide gives under
-[The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default); with audit-core 1.4 it is
-`elasticsearch`. One exception: if you published `config/elastic_audit_metrics.php`, look at its `driver` line. A file
-with `'driver' => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch')` keeps `elasticsearch`; one with no `driver` key,
-or no default in it, follows the logs' storage.
+extension. Set it to `elasticsearch` to store performance data with this package, whatever stores the logs. With it
+unset, audit-core 1.4 uses `elasticsearch`, and audit-core 1.5 or later uses the storage the logs use, in the order the
+Metrics Guide gives under
+[The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default).
+
+The one exception concerns audit-core 1.5 or later: a published `config/elastic_audit_metrics.php` whose `driver` line
+has `elasticsearch` as its default (`'driver' => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch')`) keeps
+`elasticsearch`, so look at that line in your file. A published copy with no `driver` key, or with no default in it,
+changes nothing: the rule for your core version applies.
 
 - `<index_prefix>_metrics` holds transactions and spans; `<index_prefix>_profiles` holds sampled PHP call stacks linked
   to their transaction. Both use the connection in `config/log_elasticsearch.php`, with the aliases from
