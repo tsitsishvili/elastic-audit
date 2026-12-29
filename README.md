@@ -87,7 +87,7 @@ driver:
 | `LOG_ELASTICSEARCH_INDEX_PREFIX` | `log_elasticsearch.index_prefix` | derived from `APP_NAME` |
 | `LOG_ELASTICSEARCH_REPLICAS` | `log_elasticsearch.replicas` | `1` |
 | `LOG_ELASTICSEARCH_LIFECYCLE_ENABLED` | `log_elasticsearch.lifecycle.enabled` | `true` |
-| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | unset: core picks it from the logs' storage |
+| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | unset: `elasticsearch` with core 1.4; from 1.5, picked from the logs' storage |
 | `ELASTIC_AUDIT_METRICS_ENABLED` | `elastic_audit_metrics.enabled` | `false` |
 | `ELASTIC_AUDIT_METRICS_RETENTION_DAYS` | `elastic_audit_metrics.retention_days` | `30` |
 | `ELASTIC_AUDIT_PROFILES_ENABLED` | `elastic_audit_metrics.profiles.enabled` | `true` |
@@ -131,7 +131,9 @@ The setting is `ELASTIC_AUDIT_METRICS_DRIVER`, not `ELASTIC_AUDIT_PROFILES_DRIVE
 extension. Set it to `elasticsearch` to store performance data with this package, whatever stores the logs. Unset, from
 audit-core 1.5, performance data goes to the storage the logs use, in the order the Metrics Guide gives under
 [The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default); with audit-core 1.4 it is
-`elasticsearch`.
+`elasticsearch`. One exception: if you published `config/elastic_audit_metrics.php`, look at its `driver` line. A file
+with `'driver' => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch')` keeps `elasticsearch`; one with no `driver` key,
+or no default in it, follows the logs' storage.
 
 - `<index_prefix>_metrics` holds transactions and spans; `<index_prefix>_profiles` holds sampled PHP call stacks linked
   to their transaction. Both use the connection in `config/log_elasticsearch.php`, with the aliases from
@@ -146,13 +148,10 @@ audit-core 1.5, performance data goes to the storage the logs use, in the order 
 - `elastic-audit:health` checks the metrics and profiles aliases, write indexes and mappings when the metrics driver is
   `elasticsearch`.
 
-What differs from the other drivers (see
-[Differences between storages](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#differences-between-storages)):
-
-- Percentiles are Elasticsearch's estimates, not exact values. That includes the percentile per chart bucket (p95 in the
-  overview chart, p75 in a function's trend).
-- The transaction list stops paging at 10,000 rows, which is Elasticsearch's result window. The other drivers stop there
-  too.
+What differs from the other drivers: percentiles are Elasticsearch's estimates, not exact values. That includes the
+percentile per chart bucket (p95 in the overview chart, p75 in a function's trend). See
+[Differences between storages](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#differences-between-storages).
+As on every storage, the transaction list stops paging at 10,000 rows, here Elasticsearch's result window.
 
 ## Features documented in audit-core
 
