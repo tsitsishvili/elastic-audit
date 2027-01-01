@@ -15,6 +15,7 @@ use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchActivityLogSto
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchHttpLogStore;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\ElasticsearchServiceProvider;
 use Tsitsishvili\ElasticAudit\Services\MetricsStoreTraceSpanSource;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Tests\TestCase;
 
@@ -43,7 +44,7 @@ class ElasticsearchProviderFirstTest extends TestCase
         $this->assertSame('auto', config('elastic_audit_metrics.profiles.driver'));
         $this->assertSame(0.01, config('elastic_audit_metrics.profiles.sample_rate'));
         $this->assertSame('test_app_profiles', config('elastic_audit_metrics.profiles.index_alias'));
-        $this->assertSame('elasticsearch', config('elastic_audit_metrics.driver'));
+        $this->assertSame('elasticsearch', $this->app->make(AuditStores::class)->driver(AuditStores::METRICS));
     }
 
     public function test_config_cache_keeps_the_derived_metrics_index_names(): void

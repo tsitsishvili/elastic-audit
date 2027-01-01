@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation says that performance data can be stored by the database and file drivers too, how core picks the
+  storage when `ELASTIC_AUDIT_METRICS_DRIVER` is unset, and what is particular to the Elasticsearch store.
+
 ## [7.1.0] - 2026-12-24
 
 ### Added
